@@ -4,6 +4,10 @@ Generates *mate in N* chess problems:
 - `--endgame kqk` / `--endgame krk`: retrograde analysis (tiny tablebase computed on demand).
 - `--endgame random` (default): random positions + a small mate solver.
 
+## Piece definitions (fairy pieces)
+
+Piece types are defined in `pieces.json` and interpreted by `fairy_engine.py`. You can add new fairy pieces by adding a new entry with a unique `symbol` and one or more movement `components` (currently: `leaper`, `rider`, `pawn`).
+
 ## Usage
 
 ```bash
@@ -49,6 +53,8 @@ python3 -m http.server 8000
 
 Then open `http://localhost:8000/ui/`.
 
+The UI will load piece definitions from `pieces.json` (with a built-in fallback if it can’t fetch files).
+
 ## Solver (mate in N)
 
 Solve a FEN for a forced mate in **N** moves for the side to move:
@@ -59,7 +65,7 @@ python3 solve_mate_in_n.py --fen "8/8/8/5Q2/8/4K3/8/3k4 w - - 0 1" --mate-in 1 -
 
 Notes:
 - Castling and en-passant are not supported.
-- Promotions are supported (all `q/r/b/n`), UCI output uses the promotion suffix (e.g. `a7a8q`).
+- Promotions are supported; the allowed promotion pieces come from `pieces.json` and UCI output uses the promotion suffix (e.g. `a7a8q`).
 
 ## PV verifier
 

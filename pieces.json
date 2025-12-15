@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "notes": [
+    "Piece symbols are single letters; uppercase is White, lowercase is Black.",
+    "Components compose together to define how a piece moves/attacks.",
+    "Supported component types: leaper, rider, pawn."
+  ],
+  "pieces": [
+    {
+      "id": "king",
+      "name": "King",
+      "symbol": "K",
+      "royal": true,
+      "components": [
+        {
+          "type": "leaper",
+          "deltas": [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]
+        }
+      ]
+    },
+    {
+      "id": "queen",
+      "name": "Queen",
+      "symbol": "Q",
+      "components": [
+        {
+          "type": "rider",
+          "dirs": [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]
+        }
+      ]
+    },
+    {
+      "id": "rook",
+      "name": "Rook",
+      "symbol": "R",
+      "components": [{ "type": "rider", "dirs": [[1, 0], [-1, 0], [0, 1], [0, -1]] }]
+    },
+    {
+      "id": "bishop",
+      "name": "Bishop",
+      "symbol": "B",
+      "components": [{ "type": "rider", "dirs": [[1, 1], [1, -1], [-1, 1], [-1, -1]] }]
+    },
+    {
+      "id": "knight",
+      "name": "Knight",
+      "symbol": "N",
+      "components": [
+        {
+          "type": "leaper",
+          "deltas": [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]]
+        }
+      ]
+    },
+    {
+      "id": "pawn",
+      "name": "Pawn",
+      "symbol": "P",
+      "components": [
+        {
+          "type": "pawn",
+          "double_from_rank_white": 2,
+          "double_from_rank_black": 7,
+          "promote_to": ["Q", "R", "B", "N"]
+        }
+      ]
+    },
+
+    {
+      "id": "amazon",
+      "name": "Amazon",
+      "symbol": "A",
+      "components": [
+        {
+          "type": "rider",
+          "dirs": [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]
+        },
+        {
+          "type": "leaper",
+          "deltas": [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]]
+        }
+      ]
+    },
+    {
+      "id": "camel",
+      "name": "Camel",
+      "symbol": "C",
+      "components": [
+        { "type": "leaper", "deltas": [[1, 3], [3, 1], [-1, 3], [-3, 1], [1, -3], [3, -1], [-1, -3], [-3, -1]] }
+      ]
+    }
+  ]
+}
+

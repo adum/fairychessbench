@@ -1,0 +1,562 @@
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass
+from functools import lru_cache
+from typing import Iterable, Iterator, Literal, Sequence
+
+Color = Literal[0, 1]
+WHITE: Color = 0
+BLACK: Color = 1
+
+FILES = "abcdefgh"
+RANKS = "12345678"
+EMPTY = 0
+
+
+def sq_name(sq: int) -> str:
+    return f"{FILES[sq & 7]}{RANKS[sq >> 3]}"
+
+
+def parse_sq(name: str) -> int:
+    if len(name) != 2:
+        raise ValueError(f"Invalid square: {name!r}")
+    f = FILES.find(name[0])
+    r = RANKS.find(name[1])
+    if f < 0 or r < 0:
+        raise ValueError(f"Invalid square: {name!r}")
+    return (r << 3) | f
+
+
+def uci(from_sq: int, to_sq: int, promo: str | None = None) -> str:
+    s = f"{sq_name(from_sq)}{sq_name(to_sq)}"
+    return s + promo if promo else s
+
+
+def lower(p: int) -> int:
+    if 65 <= p <= 90:
+        return p + 32
+    return p
+
+
+def upper(p: int) -> int:
+    if 97 <= p <= 122:
+        return p - 32
+    return p
+
+
+def is_white_piece(p: int) -> bool:
+    return p != EMPTY and 65 <= p <= 90
+
+
+def is_black_piece(p: int) -> bool:
+    return p != EMPTY and 97 <= p <= 122
+
+
+def piece_color(p: int) -> Color | None:
+    if p == EMPTY:
+        return None
+    return WHITE if is_white_piece(p) else BLACK
+
+
+@dataclass(frozen=True)
+class Move:
+    from_sq: int
+    to_sq: int
+    promo: int = 0  # ord(lowercase piece symbol) or 0
+
+
+@dataclass(frozen=True)
+class Position:
+    board: bytes  # 64 entries of ord(piece) or 0
+    turn: Color
+    white_royal: int
+    black_royal: int
+
+
+@dataclass(frozen=True)
+class ComponentLeaper:
+    deltas: tuple[tuple[int, int], ...]
+
+
+@dataclass(frozen=True)
+class ComponentRider:
+    dirs: tuple[tuple[int, int], ...]
+    max_steps: int  # 1..7
+
+
+@dataclass(frozen=True)
+class ComponentPawn:
+    double_from_rank_white: int
+    double_from_rank_black: int
+    promote_to: tuple[str, ...]  # uppercase symbols
+
+
+@dataclass(frozen=True)
+class PieceDef:
+    id: str
+    name: str
+    symbol_upper: int  # ord('Q')
+    royal: bool
+    leapers: tuple[ComponentLeaper, ...]
+    riders: tuple[ComponentRider, ...]
+    pawn: ComponentPawn | None
+
+
+class PieceSet:
+    def __init__(self, pieces: Iterable[PieceDef]):
+        by_lower: dict[int, PieceDef] = {}
+        royals: list[PieceDef] = []
+        for p in pieces:
+            lo = lower(p.symbol_upper)
+            if lo in by_lower:
+                raise ValueError(f"Duplicate piece symbol: {chr(p.symbol_upper)!r}")
+            by_lower[lo] = p
+            if p.royal:
+                royals.append(p)
+        if not royals:
+            raise ValueError("At least one royal piece must be defined (e.g. King)")
+        if len(royals) != 1:
+            raise ValueError("Exactly one royal piece type is supported for now")
+        self._by_lower = by_lower
+        self._royal_upper = royals[0].symbol_upper
+        self._royal_lower = lower(self._royal_upper)
+
+    def piece_def(self, piece_ord: int) -> PieceDef:
+        lo = lower(piece_ord)
+        try:
+            return self._by_lower[lo]
+        except KeyError:
+            raise ValueError(f"Unknown piece symbol: {chr(piece_ord)!r}") from None
+
+    def is_defined_symbol(self, ch: str) -> bool:
+        if len(ch) != 1:
+            return False
+        o = ord(ch)
+        try:
+            _ = self._by_lower[lower(o)]
+            return True
+        except KeyError:
+            return False
+
+    def is_royal(self, piece_ord: int) -> bool:
+        return lower(piece_ord) == self._royal_lower
+
+    def royal_symbol_upper(self) -> str:
+        return chr(self._royal_upper)
+
+    def royal_symbol_lower(self) -> str:
+        return chr(self._royal_lower)
+
+    def all_symbols_upper(self) -> list[str]:
+        return [chr(upper(k)) for k in self._by_lower.keys()]
+
+
+def load_pieces(path: str) -> PieceSet:
+    with open(path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    if not isinstance(data, dict) or "pieces" not in data:
+        raise ValueError("Invalid pieces JSON")
+    pieces_raw = data["pieces"]
+    if not isinstance(pieces_raw, list):
+        raise ValueError("Invalid pieces JSON: pieces must be a list")
+    pieces: list[PieceDef] = []
+    for item in pieces_raw:
+        if not isinstance(item, dict):
+            raise ValueError("Invalid piece definition (not an object)")
+        pid = str(item.get("id", ""))
+        name = str(item.get("name", pid))
+        sym = item.get("symbol")
+        if not isinstance(sym, str) or len(sym) != 1 or not sym.isalpha() or sym.upper() != sym:
+            raise ValueError(f"Invalid piece symbol: {sym!r} (must be 1 uppercase letter)")
+        royal = bool(item.get("royal", False))
+        comps = item.get("components", [])
+        if not isinstance(comps, list):
+            raise ValueError(f"Invalid components for {sym}")
+        leapers: list[ComponentLeaper] = []
+        riders: list[ComponentRider] = []
+        pawn: ComponentPawn | None = None
+        for c in comps:
+            if not isinstance(c, dict) or "type" not in c:
+                raise ValueError(f"Invalid component for {sym}")
+            ctype = c["type"]
+            if ctype == "leaper":
+                deltas_raw = c.get("deltas")
+                if not isinstance(deltas_raw, list) or not deltas_raw:
+                    raise ValueError(f"leaper.deltas invalid for {sym}")
+                deltas: list[tuple[int, int]] = []
+                for d in deltas_raw:
+                    if (
+                        not isinstance(d, list)
+                        or len(d) != 2
+                        or not isinstance(d[0], int)
+                        or not isinstance(d[1], int)
+                    ):
+                        raise ValueError(f"leaper.deltas invalid for {sym}")
+                    deltas.append((d[0], d[1]))
+                leapers.append(ComponentLeaper(deltas=tuple(deltas)))
+            elif ctype == "rider":
+                dirs_raw = c.get("dirs")
+                if not isinstance(dirs_raw, list) or not dirs_raw:
+                    raise ValueError(f"rider.dirs invalid for {sym}")
+                dirs: list[tuple[int, int]] = []
+                for d in dirs_raw:
+                    if (
+                        not isinstance(d, list)
+                        or len(d) != 2
+                        or not isinstance(d[0], int)
+                        or not isinstance(d[1], int)
+                    ):
+                        raise ValueError(f"rider.dirs invalid for {sym}")
+                    dirs.append((d[0], d[1]))
+                max_steps = int(c.get("max", 7))
+                if not (1 <= max_steps <= 7):
+                    raise ValueError(f"rider.max invalid for {sym} (must be 1..7)")
+                riders.append(ComponentRider(dirs=tuple(dirs), max_steps=max_steps))
+            elif ctype == "pawn":
+                if pawn is not None:
+                    raise ValueError(f"Multiple pawn components for {sym}")
+                dw = int(c.get("double_from_rank_white", 2))
+                db = int(c.get("double_from_rank_black", 7))
+                promote_to_raw = c.get("promote_to", ["Q"])
+                if not isinstance(promote_to_raw, list) or not promote_to_raw:
+                    raise ValueError(f"pawn.promote_to invalid for {sym}")
+                promote_to: list[str] = []
+                for s in promote_to_raw:
+                    if not isinstance(s, str) or len(s) != 1 or not s.isalpha() or s.upper() != s:
+                        raise ValueError(f"pawn.promote_to invalid entry for {sym}: {s!r}")
+                    promote_to.append(s)
+                pawn = ComponentPawn(
+                    double_from_rank_white=dw,
+                    double_from_rank_black=db,
+                    promote_to=tuple(promote_to),
+                )
+            else:
+                raise ValueError(f"Unsupported component type: {ctype!r}")
+        pieces.append(
+            PieceDef(
+                id=pid,
+                name=name,
+                symbol_upper=ord(sym),
+                royal=royal,
+                leapers=tuple(leapers),
+                riders=tuple(riders),
+                pawn=pawn,
+            )
+        )
+    return PieceSet(pieces)
+
+
+def default_pieces_path() -> str:
+    here = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(here, "pieces.json")
+
+
+@lru_cache(maxsize=1)
+def default_pieces() -> PieceSet:
+    return load_pieces(default_pieces_path())
+
+
+def _rays_from(sq: int, dirs: Sequence[tuple[int, int]], max_steps: int) -> Iterator[int]:
+    f0 = sq & 7
+    r0 = sq >> 3
+    for df, dr in dirs:
+        f = f0 + df
+        r = r0 + dr
+        steps = 0
+        while 0 <= f < 8 and 0 <= r < 8 and steps < max_steps:
+            yield (r << 3) | f
+            f += df
+            r += dr
+            steps += 1
+
+
+class Engine:
+    def __init__(self, pieces: PieceSet | None = None):
+        self.pieces = pieces or default_pieces()
+
+    def parse_fen(self, fen: str) -> Position:
+        parts = fen.strip().split()
+        if len(parts) < 2:
+            raise ValueError("FEN must include piece placement and side-to-move")
+        placement, side = parts[0], parts[1]
+        if side not in ("w", "b"):
+            raise ValueError("FEN side-to-move must be 'w' or 'b'")
+        turn: Color = WHITE if side == "w" else BLACK
+
+        rows = placement.split("/")
+        if len(rows) != 8:
+            raise ValueError("FEN piece placement must have 8 ranks")
+        board = bytearray([0]) * 64
+        for rank in range(7, -1, -1):
+            row = rows[7 - rank]
+            file = 0
+            for ch in row:
+                if ch.isdigit():
+                    file += int(ch)
+                    continue
+                if not ch.isalpha() or len(ch) != 1:
+                    raise ValueError(f"Invalid piece in FEN: {ch!r}")
+                if not self.pieces.is_defined_symbol(ch):
+                    raise ValueError(f"Unknown piece in FEN: {ch!r}")
+                if file > 7:
+                    raise ValueError("Invalid FEN rank width")
+                board[(rank << 3) | file] = ord(ch)
+                file += 1
+            if file != 8:
+                raise ValueError("Invalid FEN rank width")
+
+        wr = -1
+        br = -1
+        for sq, p in enumerate(board):
+            if p == EMPTY:
+                continue
+            if self.pieces.is_royal(p):
+                if is_white_piece(p):
+                    wr = sq
+                else:
+                    br = sq
+        if wr < 0 or br < 0:
+            raise ValueError("FEN must contain one royal piece per side (default: K and k)")
+        return Position(board=bytes(board), turn=turn, white_royal=wr, black_royal=br)
+
+    def is_square_attacked(self, pos: Position, square: int, by: Color) -> bool:
+        b = pos.board
+        for from_sq, p in enumerate(b):
+            if p == EMPTY:
+                continue
+            if piece_color(p) != by:
+                continue
+            pd = self.pieces.piece_def(p)
+            for comp in pd.leapers:
+                f0 = from_sq & 7
+                r0 = from_sq >> 3
+                for df, dr in comp.deltas:
+                    f = f0 + df
+                    r = r0 + dr
+                    if 0 <= f < 8 and 0 <= r < 8 and ((r << 3) | f) == square:
+                        return True
+            for comp in pd.riders:
+                for to_sq in _rays_from(from_sq, comp.dirs, comp.max_steps):
+                    if to_sq == square:
+                        return True
+                    if b[to_sq] != EMPTY:
+                        break
+            if pd.pawn is not None:
+                f0 = from_sq & 7
+                r0 = from_sq >> 3
+                dir = 1 if by == WHITE else -1
+                for df in (-1, 1):
+                    f = f0 + df
+                    r = r0 + dir
+                    if 0 <= f < 8 and 0 <= r < 8 and ((r << 3) | f) == square:
+                        return True
+        return False
+
+    def in_check(self, pos: Position, color: Color) -> bool:
+        king_sq = pos.white_royal if color == WHITE else pos.black_royal
+        attacker = BLACK if color == WHITE else WHITE
+        return self.is_square_attacked(pos, king_sq, attacker)
+
+    def apply_move(self, pos: Position, m: Move) -> Position:
+        b = bytearray(pos.board)
+        moving = b[m.from_sq]
+        b[m.from_sq] = EMPTY
+        placed = moving
+        if m.promo:
+            placed = upper(m.promo) if piece_color(moving) == WHITE else lower(m.promo)
+        b[m.to_sq] = placed
+
+        wr = pos.white_royal
+        br = pos.black_royal
+        if self.pieces.is_royal(moving):
+            if piece_color(moving) == WHITE:
+                wr = m.to_sq
+            else:
+                br = m.to_sq
+        return Position(board=bytes(b), turn=(BLACK if pos.turn == WHITE else WHITE), white_royal=wr, black_royal=br)
+
+    def iter_pseudo_moves(self, pos: Position) -> Iterator[Move]:
+        b = pos.board
+        us = pos.turn
+        enemy_royal_sq = pos.black_royal if us == WHITE else pos.white_royal
+
+        for from_sq, p in enumerate(b):
+            if p == EMPTY:
+                continue
+            if piece_color(p) != us:
+                continue
+
+            pd = self.pieces.piece_def(p)
+            for comp in pd.leapers:
+                f0 = from_sq & 7
+                r0 = from_sq >> 3
+                for df, dr in comp.deltas:
+                    f = f0 + df
+                    r = r0 + dr
+                    if 0 <= f < 8 and 0 <= r < 8:
+                        to_sq = (r << 3) | f
+                        if to_sq == enemy_royal_sq:
+                            continue
+                        t = b[to_sq]
+                        if t != EMPTY and piece_color(t) == us:
+                            continue
+                        yield Move(from_sq, to_sq)
+
+            for comp in pd.riders:
+                for to_sq in _rays_from(from_sq, comp.dirs, comp.max_steps):
+                    if to_sq == enemy_royal_sq:
+                        break
+                    t = b[to_sq]
+                    if t != EMPTY and piece_color(t) == us:
+                        break
+                    yield Move(from_sq, to_sq)
+                    if t != EMPTY:
+                        break
+
+            if pd.pawn is not None:
+                f0 = from_sq & 7
+                r0 = from_sq >> 3
+                dir = 1 if us == WHITE else -1
+                start_rank = pd.pawn.double_from_rank_white if us == WHITE else pd.pawn.double_from_rank_black
+                promo_rank = 8 if us == WHITE else 1
+                # ranks are 1-based for params; board ranks are 0..7
+                r1 = r0 + 1
+
+                nr = r0 + dir
+                if 0 <= nr < 8:
+                    one = (nr << 3) | f0
+                    if b[one] == EMPTY:
+                        if (nr + 1) == promo_rank:
+                            for sym in pd.pawn.promote_to:
+                                yield Move(from_sq, one, promo=ord(sym.lower()))
+                        else:
+                            yield Move(from_sq, one)
+                        if r1 == start_rank:
+                            two = ((r0 + 2 * dir) << 3) | f0
+                            if b[two] == EMPTY:
+                                yield Move(from_sq, two)
+                    for df in (-1, 1):
+                        nf = f0 + df
+                        if nf < 0 or nf > 7:
+                            continue
+                        to_sq = (nr << 3) | nf
+                        if to_sq == enemy_royal_sq:
+                            continue
+                        t = b[to_sq]
+                        if t == EMPTY or piece_color(t) == us:
+                            continue
+                        if (nr + 1) == promo_rank:
+                            for sym in pd.pawn.promote_to:
+                                yield Move(from_sq, to_sq, promo=ord(sym.lower()))
+                        else:
+                            yield Move(from_sq, to_sq)
+
+    def iter_legal_moves(self, pos: Position) -> Iterator[Move]:
+        us = pos.turn
+        for m in self.iter_pseudo_moves(pos):
+            nxt = self.apply_move(pos, m)
+            if not self.in_check(nxt, us):
+                yield m
+
+    def is_checkmate(self, pos: Position) -> bool:
+        for _ in self.iter_legal_moves(pos):
+            return False
+        return self.in_check(pos, pos.turn)
+
+    def forced_mate_dtm(
+        self,
+        pos: Position,
+        attacker: Color,
+        max_plies: int,
+        memo: dict[tuple[bytes, Color, int], int | None],
+    ) -> int | None:
+        key = (pos.board, pos.turn, max_plies)
+        cached = memo.get(key, "missing")
+        if cached != "missing":
+            return cached  # type: ignore[return-value]
+
+        moves = list(self.iter_legal_moves(pos))
+        if not moves:
+            if self.in_check(pos, pos.turn) and pos.turn != attacker:
+                memo[key] = 0
+                return 0
+            memo[key] = None
+            return None
+        if max_plies <= 0:
+            memo[key] = None
+            return None
+
+        best: int | None = None
+        if pos.turn == attacker:
+            for m in moves:
+                child = self.forced_mate_dtm(self.apply_move(pos, m), attacker, max_plies - 1, memo)
+                if child is None:
+                    continue
+                v = child + 1
+                if best is None or v < best:
+                    best = v
+        else:
+            for m in moves:
+                child = self.forced_mate_dtm(self.apply_move(pos, m), attacker, max_plies - 1, memo)
+                if child is None:
+                    memo[key] = None
+                    return None
+                v = child + 1
+                if best is None or v > best:
+                    best = v
+
+        memo[key] = best
+        return best
+
+    def principal_variation(
+        self,
+        pos: Position,
+        attacker: Color,
+        dtm: int,
+        memo: dict[tuple[bytes, Color, int], int | None],
+    ) -> list[str]:
+        pv: list[str] = []
+        cur = pos
+        remaining = dtm
+        while remaining > 0:
+            moves = list(self.iter_legal_moves(cur))
+            if not moves:
+                break
+
+            chosen: Move | None = None
+            chosen_child: int | None = None
+            if cur.turn == attacker:
+                for m in moves:
+                    nxt = self.apply_move(cur, m)
+                    child = self.forced_mate_dtm(nxt, attacker, remaining - 1, memo)
+                    if child is None or child != remaining - 1:
+                        continue
+                    u = uci(m.from_sq, m.to_sq, chr(m.promo) if m.promo else None)
+                    if chosen is None:
+                        chosen, chosen_child = m, child
+                    else:
+                        u2 = uci(chosen.from_sq, chosen.to_sq, chr(chosen.promo) if chosen.promo else None)
+                        if u < u2:
+                            chosen, chosen_child = m, child
+            else:
+                for m in moves:
+                    nxt = self.apply_move(cur, m)
+                    child = self.forced_mate_dtm(nxt, attacker, remaining - 1, memo)
+                    if child is None or child != remaining - 1:
+                        continue
+                    u = uci(m.from_sq, m.to_sq, chr(m.promo) if m.promo else None)
+                    if chosen is None:
+                        chosen, chosen_child = m, child
+                    else:
+                        u2 = uci(chosen.from_sq, chosen.to_sq, chr(chosen.promo) if chosen.promo else None)
+                        if child > (chosen_child or -1) or (child == chosen_child and u < u2):
+                            chosen, chosen_child = m, child
+
+            if chosen is None or chosen_child is None:
+                break
+            pv.append(uci(chosen.from_sq, chosen.to_sq, chr(chosen.promo) if chosen.promo else None))
+            cur = self.apply_move(cur, chosen)
+            remaining = chosen_child
+        return pv

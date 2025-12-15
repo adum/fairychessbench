@@ -20,6 +20,8 @@ from dataclasses import dataclass
 from heapq import heappop, heappush
 from typing import Iterable, Iterator, Literal, Sequence
 
+import fairy_engine as fe
+
 PieceKind = Literal["Q", "R"]
 
 WHITE = 0
@@ -545,6 +547,12 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     p.add_argument("--cache-dir", default=".cache/mate_in_n", help="Cache directory for tablebases.")
     p.add_argument("--no-cache", action="store_true", help="Do not read/write tablebase cache.")
     p.add_argument("--format", choices=["text", "jsonl"], default="text")
+    p.add_argument("--pieces", default=fe.default_pieces_path(), help="Path to pieces definition JSON.")
+    p.add_argument(
+        "--random-piece-symbols",
+        default="QRBN",
+        help="Non-royal piece symbols to use in random mode (e.g. 'QRBNA' to include Amazon).",
+    )
     p.add_argument("--min-black-pieces", type=int, default=2, help="Includes king. Random mode only.")
     p.add_argument("--max-black-pieces", type=int, default=4, help="Includes king. Random mode only.")
     p.add_argument("--min-white-pieces", type=int, default=3, help="Includes king. Random mode only.")
@@ -552,6 +560,28 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     p.add_argument("--max-attempts", type=int, default=5000, help="Random mode attempts.")
     p.add_argument("--verbose", action="store_true")
     return p.parse_args(argv)
+
+
+def _board_to_fen(board: bytes, turn: int) -> str:
+    rows: list[str] = []
+    for rank in range(7, -1, -1):
+        empty = 0
+        row: list[str] = []
+        for file in range(8):
+            sq = (rank << 3) | file
+            p = board[sq]
+            if not p:
+                empty += 1
+            else:
+                if empty:
+                    row.append(str(empty))
+                    empty = 0
+                row.append(chr(p))
+        if empty:
+            row.append(str(empty))
+        rows.append("".join(row))
+    side = "w" if turn == WHITE else "b"
+    return f"{'/'.join(rows)} {side} - - 0 1"
 
 
 EMPTY = 0
@@ -947,6 +977,68 @@ def main(argv: Sequence[str]) -> int:
         return 2
 
     if args.endgame == "random":
+        try:
+            pieces = fe.load_pieces(args.pieces)
+            engine = fe.Engine(pieces)
+        except ValueError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
+
+        pool = []
+        for ch in args.random_piece_symbols.strip():
+            if not ch.isalpha() or len(ch) != 1:
+                continue
+            up = ch.upper()
+            if not pieces.is_defined_symbol(up):
+                print(f"error: unknown random piece symbol {up!r} (not in {args.pieces})", file=sys.stderr)
+                return 2
+            if pieces.is_royal(ord(up)):
+                print(f"error: random piece symbol {up!r} is royal; exclude it from --random-piece-symbols", file=sys.stderr)
+                return 2
+            pool.append(up)
+        if not pool:
+            print("error: --random-piece-symbols produced an empty pool", file=sys.stderr)
+            return 2
+
+        def random_position_fairy(rng: random.Random, white_pieces: int, black_pieces: int) -> fe.Position | None:
+            if white_pieces < 1 or black_pieces < 1:
+                return None
+            squares = list(range(64))
+            rng.shuffle(squares)
+            b = bytearray([0]) * 64
+
+            w_roy = pieces.royal_symbol_upper()
+            b_roy = pieces.royal_symbol_lower()
+
+            w_sq = squares.pop()
+            b[w_sq] = ord(w_roy)
+
+            b_sq: int | None = None
+            while squares:
+                cand = squares.pop()
+                b_sq = cand
+                b[b_sq] = ord(b_roy)
+                break
+            if b_sq is None:
+                return None
+
+            for _ in range(white_pieces - 1):
+                if not squares:
+                    return None
+                sq = squares.pop()
+                b[sq] = ord(rng.choice(pool))
+            for _ in range(black_pieces - 1):
+                if not squares:
+                    return None
+                sq = squares.pop()
+                b[sq] = ord(rng.choice(pool).lower())
+
+            pos = fe.Position(board=bytes(b), turn=WHITE, white_royal=w_sq, black_royal=b_sq)
+            # White to move => black must not already be in check (illegal position).
+            if engine.in_check(pos, BLACK):
+                return None
+            return pos
+
         rng = random.Random(args.seed)
         target_plies = 2 * args.mate_in - 1
         found = 0
@@ -955,16 +1047,17 @@ def main(argv: Sequence[str]) -> int:
             attempts += 1
             wcount = rng.randint(args.min_white_pieces, args.max_white_pieces)
             bcount = rng.randint(args.min_black_pieces, args.max_black_pieces)
-            pos = random_position(rng, wcount, bcount)
+            pos = random_position_fairy(rng, wcount, bcount)
             if pos is None:
                 continue
-            memo: dict[tuple[bytes, int, int], int | None] = {}
-            dtm = dtm_plies_random(pos, target_plies, memo)
+
+            memo: dict[tuple[bytes, fe.Color, int], int | None] = {}
+            dtm = engine.forced_mate_dtm(pos, WHITE, target_plies, memo)
             if dtm != target_plies:
                 continue
 
-            pv = pv_from_dtm_random(pos, dtm, memo)
-            fen = pos_to_fen(pos)
+            pv = engine.principal_variation(pos, WHITE, dtm, memo)
+            fen = _board_to_fen(pos.board, WHITE)
             found += 1
             if args.format == "text":
                 print(f"#{found}")

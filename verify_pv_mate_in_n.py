@@ -19,14 +19,14 @@ import argparse
 import sys
 from typing import Sequence
 
-import solve_mate_in_n as eng
+import fairy_engine as fe
 
 
 def parse_sq(name: str) -> int:
     if len(name) != 2:
         raise ValueError(f"Invalid square: {name!r}")
-    f = eng.FILES.find(name[0])
-    r = eng.RANKS.find(name[1])
+    f = fe.FILES.find(name[0])
+    r = fe.RANKS.find(name[1])
     if f < 0 or r < 0:
         raise ValueError(f"Invalid square: {name!r}")
     return (r << 3) | f
@@ -55,20 +55,21 @@ def parse_uci_move(token: str) -> tuple[int, int, str | None]:
     promo = None
     if len(t) == 5:
         promo = t[4].lower()
-        if promo not in ("q", "r", "b", "n"):
+        if not promo.isalpha() or len(promo) != 1:
             raise ValueError(f"Invalid promotion in UCI move: {token!r}")
     return from_sq, to_sq, promo
 
 
-def uci_of_move(m: eng.Move) -> str:
-    return eng.uci(m.from_sq, m.to_sq, chr(m.promo) if m.promo else None)
+def uci_of_move(m: fe.Move) -> str:
+    return fe.uci(m.from_sq, m.to_sq, chr(m.promo) if m.promo else None)
 
 
-def find_legal_move_by_uci(pos: eng.Position, token: str) -> eng.Move:
+def find_legal_move_by_uci(engine: fe.Engine, pos: fe.Position, token: str) -> fe.Move:
     from_sq, to_sq, promo = parse_uci_move(token)
     promo_ord = ord(promo) if promo else 0
     matches: list[eng.Move] = []
-    for m in eng.iter_legal_moves(pos):
+    matches: list[fe.Move] = []
+    for m in engine.iter_legal_moves(pos):
         if m.from_sq == from_sq and m.to_sq == to_sq and m.promo == promo_ord:
             matches.append(m)
     if not matches:
@@ -77,49 +78,47 @@ def find_legal_move_by_uci(pos: eng.Position, token: str) -> eng.Move:
     return matches[0]
 
 
-def is_checkmate(pos: eng.Position) -> bool:
-    for _ in eng.iter_legal_moves(pos):
-        return False
-    return eng.in_check(pos, pos.turn)
+def is_checkmate(engine: fe.Engine, pos: fe.Position) -> bool:
+    return engine.is_checkmate(pos)
 
 
-def verify_pv_mates_within_n(start: eng.Position, pv_tokens: list[str], mate_in: int) -> tuple[bool, str]:
+def verify_pv_mates_within_n(engine: fe.Engine, start: fe.Position, pv_tokens: list[str], mate_in: int) -> tuple[bool, str]:
     max_plies = 2 * mate_in - 1
     pos = start
     for ply, tok in enumerate(pv_tokens, start=1):
         if ply > max_plies:
             return False, f"PV too long: exceeds {max_plies} plies for mate-in-{mate_in}"
         try:
-            m = find_legal_move_by_uci(pos, tok)
+            m = find_legal_move_by_uci(engine, pos, tok)
         except ValueError as e:
             return False, f"PV illegal at ply {ply}: {e}"
-        pos = eng.apply_move(pos, m)
-        if is_checkmate(pos):
+        pos = engine.apply_move(pos, m)
+        if is_checkmate(engine, pos):
             # Checkmate happens when it's the opponent's turn and they have no legal moves while in check.
             # That means mate was delivered on the previous move (this ply).
             return True, f"PV checkmates at ply {ply} (<= {max_plies})"
     return False, f"PV does not reach checkmate within {max_plies} plies"
 
 
-def find_refutation_after_first_move(start: eng.Position, first: eng.Move, mate_in: int) -> tuple[bool, str]:
+def find_refutation_after_first_move(engine: fe.Engine, start: fe.Position, first: fe.Move, mate_in: int) -> tuple[bool, str]:
     attacker = start.turn
     max_plies = 2 * mate_in - 1
-    after_first = eng.apply_move(start, first)
+    after_first = engine.apply_move(start, first)
     remaining = max_plies - 1
     if remaining < 0:
         return False, "Internal error: remaining plies negative"
 
     # Quick check: does the attacker have any forced mate from here within remaining?
-    memo: dict[tuple[bytes, eng.Color, int], int | None] = {}
-    dtm = eng.forced_mate_dtm(after_first, attacker, remaining, memo)
+    memo: dict[tuple[bytes, fe.Color, int], int | None] = {}
+    dtm = engine.forced_mate_dtm(after_first, attacker, remaining, memo)
     if dtm is None:
         return False, "First move is refuted: defender can avoid mate within N"
 
     # Find explicit refutation move (if any).
-    defender_memo: dict[tuple[bytes, eng.Color, int], int | None] = {}
-    for def_move in eng.iter_legal_moves(after_first):
-        after_def = eng.apply_move(after_first, def_move)
-        child = eng.forced_mate_dtm(after_def, attacker, remaining - 1, defender_memo)
+    defender_memo: dict[tuple[bytes, fe.Color, int], int | None] = {}
+    for def_move in engine.iter_legal_moves(after_first):
+        after_def = engine.apply_move(after_first, def_move)
+        child = engine.forced_mate_dtm(after_def, attacker, remaining - 1, defender_memo)
         if child is None:
             return False, f"Refutation exists: {uci_of_move(def_move)}"
 
@@ -129,6 +128,7 @@ def find_refutation_after_first_move(start: eng.Position, first: eng.Move, mate_
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Verify a PV solves a mate-in-N from a FEN.")
     p.add_argument("--fen", default=None, help="FEN string; if omitted, read from stdin.")
+    p.add_argument("--pieces", default=fe.default_pieces_path(), help="Path to pieces definition JSON.")
     p.add_argument("--pv", required=True, help="PV in UCI, e.g. \"f5b1 ...\" (solver output is OK).")
     p.add_argument("--mate-in", type=int, required=True, help="Mate in N moves for the side to move.")
     return p.parse_args(argv)
@@ -153,26 +153,29 @@ def main(argv: Sequence[str]) -> int:
         return 2
 
     try:
-        board, turn = eng.parse_fen(fen)
-        wk, bk = eng.find_kings(board)
+        pieces = fe.load_pieces(args.pieces)
+        engine = fe.Engine(pieces)
+        start = engine.parse_fen(fen)
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
 
-    start = eng.Position(board=board, turn=turn, wk=wk, bk=bk)
-
     try:
-        first_move = find_legal_move_by_uci(start, pv_tokens[0])
+        if len(pv_tokens[0]) == 5:
+            promo = pv_tokens[0][4].lower()
+            if not pieces.is_defined_symbol(promo.upper()):
+                raise ValueError(f"Unknown promotion piece: {promo!r}")
+        first_move = find_legal_move_by_uci(engine, start, pv_tokens[0])
     except ValueError as e:
         print(f"FAIL: first PV move invalid: {e}")
         return 1
 
-    ok, msg = find_refutation_after_first_move(start, first_move, args.mate_in)
+    ok, msg = find_refutation_after_first_move(engine, start, first_move, args.mate_in)
     if not ok:
         print(f"FAIL: {msg}")
         return 1
 
-    ok2, msg2 = verify_pv_mates_within_n(start, pv_tokens, args.mate_in)
+    ok2, msg2 = verify_pv_mates_within_n(engine, start, pv_tokens, args.mate_in)
     if not ok2:
         print(f"FAIL: {msg2}")
         return 1
@@ -183,4 +186,3 @@ def main(argv: Sequence[str]) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main(sys.argv[1:]))
-
