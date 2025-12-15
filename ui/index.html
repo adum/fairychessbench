@@ -134,10 +134,28 @@
         aspect-ratio: 1 / 1;
         display: grid;
         grid-template-columns: repeat(8, 1fr);
+        grid-template-rows: repeat(8, 1fr);
         border-radius: 12px;
         overflow: hidden;
         border: 1px solid var(--border);
         box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+        position: relative;
+      }
+
+      .board.checkmate::after {
+        content: "CHECKMATE";
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        font-weight: 800;
+        letter-spacing: 1.6px;
+        font-size: 22px;
+        color: rgba(255, 255, 255, 0.92);
+        background: rgba(160, 30, 30, 0.35);
+        backdrop-filter: blur(1px);
+        pointer-events: none;
+        z-index: 5;
       }
 
       .sq {
@@ -181,6 +199,10 @@
 
       .sq.incheck::after {
         background: var(--check);
+      }
+
+      .sq.inmate::after {
+        background: rgba(220, 40, 40, 0.45);
       }
 
       .meta {
@@ -661,11 +683,13 @@
       function renderStatus() {
         if (!state) {
           elStatus.innerHTML = "<strong>No position loaded.</strong>";
+          elBoard.classList.remove("checkmate");
           return;
         }
         const turn = state.turn === "w" ? "White" : "Black";
         const check = inCheck(state, state.turn);
         const over = gameOverStatus(state);
+        elBoard.classList.toggle("checkmate", over === "checkmate");
         const parts = [];
         parts.push(`<strong>${turn}</strong> to move`);
         if (over === "checkmate") parts.push("— checkmate");
@@ -696,11 +720,12 @@
         let cls = "sq " + (light ? "light" : "dark");
         if (selectedSq === sq) cls += " selected";
 
+        const over = state ? gameOverStatus(state) : null;
         const isKingInCheck =
           state &&
           ((state.turn === "w" && state.board[sq] === "K") || (state.turn === "b" && state.board[sq] === "k")) &&
           inCheck(state, state.turn);
-        if (isKingInCheck) cls += " incheck";
+        if (isKingInCheck) cls += over === "checkmate" ? " inmate" : " incheck";
 
         for (const m of selectedMoves) {
           if (m.to === sq) {
