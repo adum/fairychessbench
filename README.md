@@ -1,0 +1,38 @@
+# Mate-in-N generator
+
+Generates *mate in N* chess problems:
+- `--endgame kqk` / `--endgame krk`: retrograde analysis (tiny tablebase computed on demand).
+- `--endgame random` (default): random positions + a small mate solver.
+
+## Usage
+
+```bash
+python3 generate_mate_in_n.py --mate-in 2 --count 5
+python3 generate_mate_in_n.py --mate-in 3 --count 10 --seed 123
+python3 generate_mate_in_n.py --endgame kqk --mate-in 3 --count 10
+python3 generate_mate_in_n.py --endgame krk --mate-in 2 --count 5 --seed 123
+```
+
+Outputs include a FEN and a principal variation (PV) in UCI coordinate notation.
+
+## Piece-count constraints (random mode)
+
+Piece counts include kings. Defaults:
+- black: min 2, max 4
+- white: min 3, max 5
+
+Random mode currently uses pieces from `{Q,R,B,N}` (no pawns/castling/en-passant).
+
+Example:
+
+```bash
+python3 generate_mate_in_n.py --mate-in 2 --count 5 --min-white-pieces 3 --max-white-pieces 5 --min-black-pieces 2 --max-black-pieces 4
+```
+
+## Cache
+
+By default, tablebases are cached under `.cache/mate_in_n/`. Disable caching with:
+
+```bash
+python3 generate_mate_in_n.py --endgame kqk --mate-in 2 --no-cache
+```
