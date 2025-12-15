@@ -60,3 +60,11 @@ python3 solve_mate_in_n.py --fen "8/8/8/5Q2/8/4K3/8/3k4 w - - 0 1" --mate-in 1 -
 Notes:
 - Castling and en-passant are not supported.
 - Promotions are supported (all `q/r/b/n`), UCI output uses the promotion suffix (e.g. `a7a8q`).
+
+## PV verifier
+
+Verify a proposed PV is a valid mate-in-N solution (and that the first move has no refutation within N):
+
+```bash
+python3 verify_pv_mate_in_n.py --fen "8/8/8/5Q2/8/4K3/8/3k4 w - - 0 1" --mate-in 1 --pv "f5b1"
+```
