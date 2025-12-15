@@ -48,3 +48,15 @@ python3 -m http.server 8000
 ```
 
 Then open `http://localhost:8000/ui/`.
+
+## Solver (mate in N)
+
+Solve a FEN for a forced mate in **N** moves for the side to move:
+
+```bash
+python3 solve_mate_in_n.py --fen "8/8/8/5Q2/8/4K3/8/3k4 w - - 0 1" --mate-in 1 --pv
+```
+
+Notes:
+- Castling and en-passant are not supported.
+- Promotions are supported (all `q/r/b/n`), UCI output uses the promotion suffix (e.g. `a7a8q`).
