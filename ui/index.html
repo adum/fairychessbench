@@ -170,12 +170,10 @@
 
       .sq.light {
         background: linear-gradient(180deg, rgba(255, 255, 255, 0.12), transparent), var(--light);
-        color: #141414;
       }
 
       .sq.dark {
         background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent), var(--dark);
-        color: #141414;
       }
 
       .sq::after {
@@ -183,6 +181,26 @@
         position: absolute;
         inset: 0;
         background: transparent;
+        pointer-events: none;
+      }
+
+      .piece {
+        position: relative;
+        z-index: 1;
+        text-shadow:
+          0 1px 0 rgba(0, 0, 0, 0.35),
+          0 0 10px rgba(0, 0, 0, 0.25);
+      }
+
+      .piece.white {
+        color: #f7f7f7;
+      }
+
+      .piece.black {
+        color: #141414;
+        text-shadow:
+          0 1px 0 rgba(255, 255, 255, 0.12),
+          0 0 10px rgba(0, 0, 0, 0.25);
       }
 
       .sq.selected::after {
@@ -298,20 +316,8 @@
     <script>
       const FILES = "abcdefgh";
       const RANKS = "12345678";
-      const PIECE_UNICODE = {
-        K: "♔",
-        Q: "♕",
-        R: "♖",
-        B: "♗",
-        N: "♘",
-        P: "♙",
-        k: "♚",
-        q: "♛",
-        r: "♜",
-        b: "♝",
-        n: "♞",
-        p: "♟",
-      };
+      // Use solid glyphs (black pieces) for both sides, then color via CSS so white pieces look "filled".
+      const SOLID_GLYPH = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
 
       function sqName(sq) {
         return FILES[sq & 7] + RANKS[sq >> 3];
@@ -349,7 +355,7 @@
               file += ch.charCodeAt(0) - "0".charCodeAt(0);
               continue;
             }
-            if (!(ch in PIECE_UNICODE)) throw new Error(`Invalid piece: ${ch}`);
+            if (!SOLID_GLYPH[ch.toLowerCase()]) throw new Error(`Invalid piece: ${ch}`);
             board[(rank << 3) | file] = ch;
             file += 1;
           }
@@ -746,7 +752,12 @@
             d.className = squareClasses(sq);
             d.dataset.sq = String(sq);
             const p = state ? state.board[sq] : null;
-            d.textContent = p ? PIECE_UNICODE[p] : "";
+            if (p) {
+              const span = document.createElement("span");
+              span.className = "piece " + (pieceColor(p) === "w" ? "white" : "black");
+              span.textContent = SOLID_GLYPH[p.toLowerCase()];
+              d.appendChild(span);
+            }
             d.title = sqName(sq);
             d.addEventListener("click", onSquareClick);
             elBoard.appendChild(d);
