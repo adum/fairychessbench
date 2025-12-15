@@ -1,0 +1,866 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mate-in-N Problem Player</title>
+    <style>
+      :root {
+        --bg: #0b0e14;
+        --panel: #121827;
+        --text: #e6e6e6;
+        --muted: #b7c0d0;
+        --border: #2a3550;
+        --light: #e9e1d0;
+        --dark: #8c6b4f;
+        --select: rgba(120, 220, 255, 0.45);
+        --legal: rgba(92, 255, 150, 0.28);
+        --capture: rgba(255, 120, 120, 0.28);
+        --check: rgba(255, 200, 80, 0.35);
+      }
+
+      body {
+        margin: 0;
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial,
+          "Apple Color Emoji", "Segoe UI Emoji";
+        background: radial-gradient(1200px 800px at 30% 10%, #151b2c, var(--bg));
+        color: var(--text);
+      }
+
+      .wrap {
+        max-width: 1000px;
+        margin: 24px auto;
+        padding: 0 16px;
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 16px;
+      }
+
+      header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      header h1 {
+        font-size: 18px;
+        margin: 0;
+        letter-spacing: 0.2px;
+      }
+
+      header .hint {
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .panel {
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.02), transparent),
+          var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 14px;
+      }
+
+      .controls {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 10px;
+      }
+
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      label {
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      textarea {
+        width: 100%;
+        min-height: 56px;
+        resize: vertical;
+        background: rgba(0, 0, 0, 0.25);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        color: var(--text);
+        padding: 10px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
+          "Courier New", monospace;
+        font-size: 12px;
+        line-height: 1.35;
+        outline: none;
+      }
+
+      button {
+        background: #2a6df4;
+        border: 0;
+        color: white;
+        border-radius: 10px;
+        padding: 9px 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button.secondary {
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid var(--border);
+        color: var(--text);
+        font-weight: 600;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      .board-area {
+        display: grid;
+        grid-template-columns: minmax(280px, 420px) 1fr;
+        gap: 16px;
+        align-items: start;
+      }
+
+      @media (max-width: 860px) {
+        .board-area {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .board {
+        width: min(420px, 92vw);
+        aspect-ratio: 1 / 1;
+        display: grid;
+        grid-template-columns: repeat(8, 1fr);
+        border-radius: 12px;
+        overflow: hidden;
+        border: 1px solid var(--border);
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+      }
+
+      .sq {
+        position: relative;
+        display: grid;
+        place-items: center;
+        user-select: none;
+        cursor: pointer;
+        font-size: clamp(22px, 5.5vw, 42px);
+        line-height: 1;
+      }
+
+      .sq.light {
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.12), transparent), var(--light);
+        color: #141414;
+      }
+
+      .sq.dark {
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent), var(--dark);
+        color: #141414;
+      }
+
+      .sq::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: transparent;
+      }
+
+      .sq.selected::after {
+        background: var(--select);
+      }
+
+      .sq.legal::after {
+        background: var(--legal);
+      }
+
+      .sq.capture::after {
+        background: var(--capture);
+      }
+
+      .sq.incheck::after {
+        background: var(--check);
+      }
+
+      .meta {
+        display: grid;
+        gap: 8px;
+      }
+
+      .status {
+        font-size: 13px;
+        color: var(--muted);
+      }
+
+      .status strong {
+        color: var(--text);
+      }
+
+      .error {
+        color: #ff9a9a;
+        font-size: 13px;
+        white-space: pre-wrap;
+      }
+
+      .moves {
+        background: rgba(0, 0, 0, 0.25);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 10px;
+        min-height: 140px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
+          "Courier New", monospace;
+        font-size: 12px;
+        line-height: 1.45;
+        color: var(--text);
+        overflow: auto;
+      }
+
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: rgba(0, 0, 0, 0.18);
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .pill input {
+        accent-color: #2a6df4;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <h1>Mate-in-N Problem Player</h1>
+        <div class="hint">Paste FEN, click Load, then click pieces to see legal moves.</div>
+      </header>
+
+      <div class="panel controls">
+        <div class="row">
+          <label for="fen">FEN</label>
+          <span class="pill"
+            ><input id="computer" type="checkbox" />
+            <label for="computer" style="color: inherit">Computer responses (random legal move)</label></span
+          >
+        </div>
+        <textarea
+          id="fen"
+          spellcheck="false"
+          placeholder="Example: 8/8/8/5Q2/8/4K3/8/3k4 w - - 0 1"
+        ></textarea>
+        <div class="row">
+          <button id="load">Load</button>
+          <button id="reset" class="secondary" disabled>Reset to loaded position</button>
+          <button id="copy" class="secondary" disabled>Copy current FEN</button>
+          <span id="err" class="error"></span>
+        </div>
+      </div>
+
+      <div class="board-area">
+        <div class="board panel" id="board" aria-label="Chess board"></div>
+        <div class="panel meta">
+          <div class="status" id="status"></div>
+          <div class="moves" id="moves" aria-label="Move list"></div>
+          <div class="status">
+            Notes: castling and en-passant are not supported; pawn promotions auto-queen.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const FILES = "abcdefgh";
+      const RANKS = "12345678";
+      const PIECE_UNICODE = {
+        K: "♔",
+        Q: "♕",
+        R: "♖",
+        B: "♗",
+        N: "♘",
+        P: "♙",
+        k: "♚",
+        q: "♛",
+        r: "♜",
+        b: "♝",
+        n: "♞",
+        p: "♟",
+      };
+
+      function sqName(sq) {
+        return FILES[sq & 7] + RANKS[sq >> 3];
+      }
+
+      function parseSq(name) {
+        if (!name || name.length < 2) return null;
+        const f = FILES.indexOf(name[0]);
+        const r = RANKS.indexOf(name[1]);
+        if (f < 0 || r < 0) return null;
+        return (r << 3) | f;
+      }
+
+      function cloneState(s) {
+        return {
+          board: s.board.slice(0),
+          turn: s.turn,
+          halfmove: s.halfmove,
+          fullmove: s.fullmove,
+        };
+      }
+
+      function parseFEN(fen) {
+        const parts = fen.trim().split(/\s+/);
+        if (parts.length < 2) throw new Error("FEN must have at least: piece-placement and side-to-move");
+        const board = new Array(64).fill(null);
+        const rows = parts[0].split("/");
+        if (rows.length !== 8) throw new Error("FEN piece-placement must have 8 ranks");
+        for (let rank = 7; rank >= 0; rank--) {
+          const row = rows[7 - rank];
+          let file = 0;
+          for (const ch of row) {
+            if (file > 7) throw new Error(`Too many squares in rank ${rank + 1}`);
+            if (ch >= "1" && ch <= "8") {
+              file += ch.charCodeAt(0) - "0".charCodeAt(0);
+              continue;
+            }
+            if (!(ch in PIECE_UNICODE)) throw new Error(`Invalid piece: ${ch}`);
+            board[(rank << 3) | file] = ch;
+            file += 1;
+          }
+          if (file !== 8) throw new Error(`Not enough squares in rank ${rank + 1}`);
+        }
+        const turn = parts[1];
+        if (turn !== "w" && turn !== "b") throw new Error("Side-to-move must be 'w' or 'b'");
+        const halfmove = parts.length >= 5 ? Number(parts[4]) : 0;
+        const fullmove = parts.length >= 6 ? Number(parts[5]) : 1;
+        return { board, turn, halfmove: isFinite(halfmove) ? halfmove : 0, fullmove: isFinite(fullmove) ? fullmove : 1 };
+      }
+
+      function stateToFEN(s) {
+        let rows = [];
+        for (let rank = 7; rank >= 0; rank--) {
+          let row = "";
+          let empty = 0;
+          for (let file = 0; file < 8; file++) {
+            const p = s.board[(rank << 3) | file];
+            if (!p) {
+              empty += 1;
+            } else {
+              if (empty) row += String(empty);
+              empty = 0;
+              row += p;
+            }
+          }
+          if (empty) row += String(empty);
+          rows.push(row);
+        }
+        // Keep castling/ep as '-' for this simple UI.
+        return `${rows.join("/")} ${s.turn} - - ${s.halfmove ?? 0} ${s.fullmove ?? 1}`;
+      }
+
+      function pieceColor(p) {
+        if (!p) return null;
+        return p === p.toUpperCase() ? "w" : "b";
+      }
+
+      const KING_STEPS = (() => {
+        const out = [];
+        for (let sq = 0; sq < 64; sq++) {
+          const f0 = sq & 7;
+          const r0 = sq >> 3;
+          const dests = [];
+          for (let df = -1; df <= 1; df++) {
+            for (let dr = -1; dr <= 1; dr++) {
+              if (df === 0 && dr === 0) continue;
+              const f = f0 + df;
+              const r = r0 + dr;
+              if (f >= 0 && f < 8 && r >= 0 && r < 8) dests.push((r << 3) | f);
+            }
+          }
+          out.push(dests);
+        }
+        return out;
+      })();
+
+      const KNIGHT_STEPS = (() => {
+        const out = [];
+        const jumps = [
+          [1, 2],
+          [2, 1],
+          [-1, 2],
+          [-2, 1],
+          [1, -2],
+          [2, -1],
+          [-1, -2],
+          [-2, -1],
+        ];
+        for (let sq = 0; sq < 64; sq++) {
+          const f0 = sq & 7;
+          const r0 = sq >> 3;
+          const dests = [];
+          for (const [df, dr] of jumps) {
+            const f = f0 + df;
+            const r = r0 + dr;
+            if (f >= 0 && f < 8 && r >= 0 && r < 8) dests.push((r << 3) | f);
+          }
+          out.push(dests);
+        }
+        return out;
+      })();
+
+      function raysFrom(sq, dirs) {
+        const f0 = sq & 7;
+        const r0 = sq >> 3;
+        const out = [];
+        for (const [df, dr] of dirs) {
+          let f = f0 + df;
+          let r = r0 + dr;
+          const ray = [];
+          while (f >= 0 && f < 8 && r >= 0 && r < 8) {
+            ray.push((r << 3) | f);
+            f += df;
+            r += dr;
+          }
+          out.push(ray);
+        }
+        return out;
+      }
+
+      const ROOK_DIRS = [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ];
+      const BISHOP_DIRS = [
+        [1, 1],
+        [1, -1],
+        [-1, 1],
+        [-1, -1],
+      ];
+      const QUEEN_DIRS = ROOK_DIRS.concat(BISHOP_DIRS);
+
+      const ROOK_RAYS = Array.from({ length: 64 }, (_, sq) => raysFrom(sq, ROOK_DIRS));
+      const BISHOP_RAYS = Array.from({ length: 64 }, (_, sq) => raysFrom(sq, BISHOP_DIRS));
+      const QUEEN_RAYS = Array.from({ length: 64 }, (_, sq) => raysFrom(sq, QUEEN_DIRS));
+
+      function findKing(s, color) {
+        const k = color === "w" ? "K" : "k";
+        for (let i = 0; i < 64; i++) if (s.board[i] === k) return i;
+        return null;
+      }
+
+      function isSquareAttacked(s, square, byColor) {
+        const b = s.board;
+
+        const byKing = byColor === "w" ? "K" : "k";
+        const byQueen = byColor === "w" ? "Q" : "q";
+        const byRook = byColor === "w" ? "R" : "r";
+        const byBishop = byColor === "w" ? "B" : "b";
+        const byKnight = byColor === "w" ? "N" : "n";
+        const byPawn = byColor === "w" ? "P" : "p";
+
+        // King
+        for (const src of KING_STEPS[square]) if (b[src] === byKing) return true;
+
+        // Knight (reverse steps)
+        for (const src of KNIGHT_STEPS[square]) if (b[src] === byKnight) return true;
+
+        // Pawns: if target square is attacked by pawn, then the pawn must be one rank behind.
+        const f = square & 7;
+        const r = square >> 3;
+        if (byColor === "w") {
+          const r2 = r - 1;
+          if (r2 >= 0) {
+            if (f - 1 >= 0 && b[(r2 << 3) | (f - 1)] === byPawn) return true;
+            if (f + 1 < 8 && b[(r2 << 3) | (f + 1)] === byPawn) return true;
+          }
+        } else {
+          const r2 = r + 1;
+          if (r2 < 8) {
+            if (f - 1 >= 0 && b[(r2 << 3) | (f - 1)] === byPawn) return true;
+            if (f + 1 < 8 && b[(r2 << 3) | (f + 1)] === byPawn) return true;
+          }
+        }
+
+        // Sliding
+        for (const ray of ROOK_RAYS[square]) {
+          for (const sq of ray) {
+            const p = b[sq];
+            if (!p) continue;
+            if (p === byRook || p === byQueen) return true;
+            break;
+          }
+        }
+        for (const ray of BISHOP_RAYS[square]) {
+          for (const sq of ray) {
+            const p = b[sq];
+            if (!p) continue;
+            if (p === byBishop || p === byQueen) return true;
+            break;
+          }
+        }
+        return false;
+      }
+
+      function inCheck(s, color) {
+        const kingSq = findKing(s, color);
+        if (kingSq == null) return true;
+        const attacker = color === "w" ? "b" : "w";
+        return isSquareAttacked(s, kingSq, attacker);
+      }
+
+      function applyMove(s, move) {
+        const ns = cloneState(s);
+        const { from, to, promo } = move;
+        const p = ns.board[from];
+        ns.board[from] = null;
+        const moving = promo ? promo : p;
+        ns.board[to] = moving;
+        ns.turn = ns.turn === "w" ? "b" : "w";
+        ns.halfmove = (ns.halfmove ?? 0) + 1;
+        if (ns.turn === "w") ns.fullmove = (ns.fullmove ?? 1) + 1;
+        return ns;
+      }
+
+      function genPseudoMoves(s) {
+        const moves = [];
+        const us = s.turn;
+        const b = s.board;
+        const enemyKing = us === "w" ? "k" : "K";
+        for (let from = 0; from < 64; from++) {
+          const p = b[from];
+          if (!p) continue;
+          if (pieceColor(p) !== us) continue;
+          const pt = p.toLowerCase();
+
+          if (pt === "k") {
+            for (const to of KING_STEPS[from]) {
+              const t = b[to];
+              if (t && pieceColor(t) === us) continue;
+              if (t === enemyKing) continue;
+              moves.push({ from, to });
+            }
+          } else if (pt === "n") {
+            for (const to of KNIGHT_STEPS[from]) {
+              const t = b[to];
+              if (t && pieceColor(t) === us) continue;
+              if (t === enemyKing) continue;
+              moves.push({ from, to });
+            }
+          } else if (pt === "b" || pt === "r" || pt === "q") {
+            const rays = pt === "b" ? BISHOP_RAYS[from] : pt === "r" ? ROOK_RAYS[from] : QUEEN_RAYS[from];
+            for (const ray of rays) {
+              for (const to of ray) {
+                const t = b[to];
+                if (t && pieceColor(t) === us) break;
+                if (t === enemyKing) break;
+                moves.push({ from, to });
+                if (t) break;
+              }
+            }
+          } else if (pt === "p") {
+            const f = from & 7;
+            const r = from >> 3;
+            const dir = us === "w" ? 1 : -1;
+            const startRank = us === "w" ? 1 : 6;
+            const promoRank = us === "w" ? 7 : 0;
+
+            const one = ((r + dir) << 3) | f;
+            if (r + dir >= 0 && r + dir < 8 && !b[one]) {
+              if (r + dir === promoRank) moves.push({ from, to: one, promo: us === "w" ? "Q" : "q" });
+              else moves.push({ from, to: one });
+              if (r === startRank) {
+                const two = ((r + 2 * dir) << 3) | f;
+                if (!b[two]) moves.push({ from, to: two });
+              }
+            }
+
+            for (const df of [-1, 1]) {
+              const nf = f + df;
+              const nr = r + dir;
+              if (nf < 0 || nf > 7 || nr < 0 || nr > 7) continue;
+              const to = (nr << 3) | nf;
+              const t = b[to];
+              if (!t) continue;
+              if (pieceColor(t) === us) continue;
+              if (t === enemyKing) continue;
+              if (nr === promoRank) moves.push({ from, to, promo: us === "w" ? "Q" : "q" });
+              else moves.push({ from, to });
+            }
+          }
+        }
+        return moves;
+      }
+
+      function genLegalMoves(s) {
+        const us = s.turn;
+        const pseudo = genPseudoMoves(s);
+        const legal = [];
+        for (const m of pseudo) {
+          const ns = applyMove(s, m);
+          if (!inCheck(ns, us)) legal.push(m);
+        }
+        return legal;
+      }
+
+      function moveToUCI(s, m) {
+        const from = sqName(m.from);
+        const to = sqName(m.to);
+        if (m.promo) return `${from}${to}${m.promo.toLowerCase()}`;
+        return `${from}${to}`;
+      }
+
+      function gameOverStatus(s) {
+        const legal = genLegalMoves(s);
+        if (legal.length > 0) return null;
+        if (inCheck(s, s.turn)) return "checkmate";
+        return "stalemate";
+      }
+
+      // UI wiring
+      const elBoard = document.getElementById("board");
+      const elFen = document.getElementById("fen");
+      const elLoad = document.getElementById("load");
+      const elReset = document.getElementById("reset");
+      const elCopy = document.getElementById("copy");
+      const elErr = document.getElementById("err");
+      const elStatus = document.getElementById("status");
+      const elMoves = document.getElementById("moves");
+      const elComputer = document.getElementById("computer");
+
+      let loaded = null;
+      let state = null;
+      let selectedSq = null;
+      let selectedMoves = [];
+      let allLegal = [];
+      let moveHistory = [];
+
+      function clearError() {
+        elErr.textContent = "";
+      }
+      function setError(msg) {
+        elErr.textContent = msg;
+      }
+
+      function refreshLegal() {
+        if (!state) {
+          allLegal = [];
+          selectedMoves = [];
+          return;
+        }
+        allLegal = genLegalMoves(state);
+        if (selectedSq != null) selectedMoves = allLegal.filter((m) => m.from === selectedSq);
+        else selectedMoves = [];
+      }
+
+      function renderStatus() {
+        if (!state) {
+          elStatus.innerHTML = "<strong>No position loaded.</strong>";
+          return;
+        }
+        const turn = state.turn === "w" ? "White" : "Black";
+        const check = inCheck(state, state.turn);
+        const over = gameOverStatus(state);
+        const parts = [];
+        parts.push(`<strong>${turn}</strong> to move`);
+        if (over === "checkmate") parts.push("— checkmate");
+        else if (over === "stalemate") parts.push("— stalemate");
+        else if (check) parts.push("— check");
+        elStatus.innerHTML = parts.join(" ");
+      }
+
+      function renderMoves() {
+        if (moveHistory.length === 0) {
+          elMoves.textContent = "(no moves yet)";
+          return;
+        }
+        const lines = [];
+        for (let i = 0; i < moveHistory.length; i += 2) {
+          const n = 1 + i / 2;
+          const w = moveHistory[i] ?? "";
+          const b = moveHistory[i + 1] ?? "";
+          lines.push(`${n}. ${w}${b ? " " + b : ""}`);
+        }
+        elMoves.textContent = lines.join("\n");
+      }
+
+      function squareClasses(sq) {
+        const file = sq & 7;
+        const rank = sq >> 3;
+        const light = (file + rank) % 2 === 0;
+        let cls = "sq " + (light ? "light" : "dark");
+        if (selectedSq === sq) cls += " selected";
+
+        const isKingInCheck =
+          state &&
+          ((state.turn === "w" && state.board[sq] === "K") || (state.turn === "b" && state.board[sq] === "k")) &&
+          inCheck(state, state.turn);
+        if (isKingInCheck) cls += " incheck";
+
+        for (const m of selectedMoves) {
+          if (m.to === sq) {
+            const t = state.board[sq];
+            cls += t ? " capture" : " legal";
+            break;
+          }
+        }
+        return cls;
+      }
+
+      function renderBoard() {
+        elBoard.innerHTML = "";
+        for (let rank = 7; rank >= 0; rank--) {
+          for (let file = 0; file < 8; file++) {
+            const sq = (rank << 3) | file;
+            const d = document.createElement("div");
+            d.className = squareClasses(sq);
+            d.dataset.sq = String(sq);
+            const p = state ? state.board[sq] : null;
+            d.textContent = p ? PIECE_UNICODE[p] : "";
+            d.title = sqName(sq);
+            d.addEventListener("click", onSquareClick);
+            elBoard.appendChild(d);
+          }
+        }
+      }
+
+      function clearSelection() {
+        selectedSq = null;
+        selectedMoves = [];
+      }
+
+      function selectSquare(sq) {
+        if (!state) return;
+        const p = state.board[sq];
+        if (!p) return;
+        if (pieceColor(p) !== state.turn) return;
+        selectedSq = sq;
+        selectedMoves = allLegal.filter((m) => m.from === sq);
+      }
+
+      function tryMoveTo(toSq) {
+        if (!state || selectedSq == null) return false;
+        const move = selectedMoves.find((m) => m.to === toSq);
+        if (!move) return false;
+        const uci = moveToUCI(state, move);
+        state = applyMove(state, move);
+        moveHistory.push(uci);
+        clearSelection();
+        refreshLegal();
+        renderAll();
+        return true;
+      }
+
+      function onSquareClick(e) {
+        clearError();
+        if (!state) return;
+        const sq = Number(e.currentTarget.dataset.sq);
+        if (!Number.isInteger(sq)) return;
+
+        const over = gameOverStatus(state);
+        if (over) return;
+
+        if (selectedSq != null) {
+          if (tryMoveTo(sq)) {
+            maybeComputerMove();
+            return;
+          }
+        }
+        clearSelection();
+        refreshLegal();
+        selectSquare(sq);
+        renderBoard();
+      }
+
+      function renderAll() {
+        renderStatus();
+        renderMoves();
+        renderBoard();
+        elReset.disabled = !loaded;
+        elCopy.disabled = !state;
+      }
+
+      function loadPositionFromTextbox() {
+        clearError();
+        const fen = elFen.value.trim();
+        if (!fen) {
+          setError("Paste a FEN first.");
+          return;
+        }
+        try {
+          loaded = parseFEN(fen);
+          state = cloneState(loaded);
+          moveHistory = [];
+          clearSelection();
+          refreshLegal();
+          renderAll();
+        } catch (err) {
+          loaded = null;
+          state = null;
+          moveHistory = [];
+          clearSelection();
+          renderAll();
+          setError(String(err && err.message ? err.message : err));
+        }
+      }
+
+      function resetToLoaded() {
+        if (!loaded) return;
+        state = cloneState(loaded);
+        moveHistory = [];
+        clearSelection();
+        refreshLegal();
+        renderAll();
+      }
+
+      async function copyCurrentFEN() {
+        if (!state) return;
+        const fen = stateToFEN(state);
+        try {
+          await navigator.clipboard.writeText(fen);
+        } catch {
+          // Fallback: put in the textbox so it's easy to copy.
+          elFen.value = fen;
+        }
+      }
+
+      function maybeComputerMove() {
+        if (!state) return;
+        if (!elComputer.checked) return;
+
+        const over = gameOverStatus(state);
+        if (over) return;
+
+        const legal = genLegalMoves(state);
+        if (legal.length === 0) return;
+        const move = legal[Math.floor(Math.random() * legal.length)];
+        const uci = moveToUCI(state, move);
+
+        // Small delay so the human move "lands" first.
+        setTimeout(() => {
+          if (!state) return;
+          const over2 = gameOverStatus(state);
+          if (over2) return;
+          state = applyMove(state, move);
+          moveHistory.push(uci);
+          clearSelection();
+          refreshLegal();
+          renderAll();
+        }, 220);
+      }
+
+      elLoad.addEventListener("click", loadPositionFromTextbox);
+      elReset.addEventListener("click", resetToLoaded);
+      elCopy.addEventListener("click", copyCurrentFEN);
+
+      // Default: show an example position.
+      elFen.value = "8/8/8/5Q2/8/4K3/8/3k4 w - - 0 1";
+      loadPositionFromTextbox();
+    </script>
+  </body>
+</html>

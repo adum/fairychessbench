@@ -36,3 +36,15 @@ By default, tablebases are cached under `.cache/mate_in_n/`. Disable caching wit
 ```bash
 python3 generate_mate_in_n.py --endgame kqk --mate-in 2 --no-cache
 ```
+
+## UI
+
+Open `ui/index.html` in a browser, paste a FEN, and click **Load**. Click a piece to highlight legal moves, then click a destination square to move.
+
+If your browser blocks local file features, run a local server from the repo root:
+
+```bash
+python3 -m http.server 8000
+```
+
+Then open `http://localhost:8000/ui/`.
