@@ -285,6 +285,11 @@
       .pill input {
         accent-color: #2a6df4;
       }
+
+      input[type="file"] {
+        font-size: 12px;
+        color: var(--muted);
+      }
     </style>
   </head>
   <body>
@@ -304,6 +309,11 @@
             ><input id="computer" type="checkbox" />
             <label for="computer" style="color: inherit">Computer responses (random legal move)</label></span
           >
+        </div>
+        <div class="row">
+          <label for="piecesFile">Pieces</label>
+          <input id="piecesFile" type="file" accept="application/json,.json" />
+          <span id="piecesStatus" class="status"></span>
         </div>
         <textarea
           id="fen"
@@ -417,12 +427,33 @@
 	            if (!r.ok) continue;
 	            const defs = await r.json();
 	            PIECESET = buildPieceSet(defs);
+	            setPiecesStatus(`Loaded from ${url}`);
 	            return;
 	          } catch {
 	            // ignore; fall back below
 	          }
 	        }
 	        PIECESET = buildPieceSet(DEFAULT_PIECES);
+	        setPiecesStatus("Using built-in fallback (open via http:// to fetch pieces.json, or choose a file)");
+	      }
+
+	      function setPiecesStatus(msg) {
+	        const el = document.getElementById("piecesStatus");
+	        if (el) el.textContent = msg || "";
+	      }
+
+	      async function loadPiecesFromFile(file) {
+	        if (!file) return;
+	        try {
+	          const text = await file.text();
+	          const defs = JSON.parse(text);
+	          PIECESET = buildPieceSet(defs);
+	          setPiecesStatus(`Loaded from file: ${file.name}`);
+	          // Re-parse current FEN to validate new symbols.
+	          await loadPositionFromTextbox();
+	        } catch (e) {
+	          setPiecesStatus(`Failed to load file: ${String(e && e.message ? e.message : e)}`);
+	        }
 	      }
 
 	      function isDefinedPiece(ch) {
@@ -805,9 +836,10 @@
       const elReset = document.getElementById("reset");
       const elCopy = document.getElementById("copy");
       const elErr = document.getElementById("err");
-      const elStatus = document.getElementById("status");
-      const elMoves = document.getElementById("moves");
-      const elComputer = document.getElementById("computer");
+	      const elStatus = document.getElementById("status");
+	      const elMoves = document.getElementById("moves");
+	      const elComputer = document.getElementById("computer");
+	      const elPiecesFile = document.getElementById("piecesFile");
 
       let loaded = null;
       let state = null;
@@ -1046,6 +1078,7 @@
 	      elLoad.addEventListener("click", () => loadPositionFromTextbox());
 	      elReset.addEventListener("click", resetToLoaded);
 	      elCopy.addEventListener("click", copyCurrentFEN);
+	      elPiecesFile.addEventListener("change", (e) => loadPiecesFromFile(e.target.files && e.target.files[0]));
 
 	      // Default: show an example position.
 	      elFen.value = "8/8/8/5Q2/8/4K3/8/3k4 w - - 0 1";

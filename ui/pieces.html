@@ -75,6 +75,18 @@
         color: var(--muted);
       }
 
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      input[type="file"] {
+        font-size: 12px;
+        color: var(--muted);
+      }
+
       code {
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
         font-size: 12px;
@@ -265,6 +277,12 @@
         white-space: pre-wrap;
         font-size: 13px;
       }
+
+      .ok {
+        color: #9affc8;
+        white-space: pre-wrap;
+        font-size: 13px;
+      }
     </style>
   </head>
   <body>
@@ -277,6 +295,11 @@
       <div class="panel intro">
         <div>
           Reads piece definitions from <code>pieces.json</code> (served from the repo root). If it can’t load it, uses a built-in fallback.
+        </div>
+        <div class="row">
+          <label for="piecesFile" style="font-size: 12px; color: var(--muted)">Load from file:</label>
+          <input id="piecesFile" type="file" accept="application/json,.json" />
+          <span id="status" class="ok"></span>
         </div>
         <div class="legend">
           <span class="swatch"><span class="dot move"></span> moves/attacks</span>
@@ -592,18 +615,41 @@
       async function main() {
         const elGrid = document.getElementById("grid");
         const elErr = document.getElementById("err");
+        const elStatus = document.getElementById("status");
+        const elFile = document.getElementById("piecesFile");
         const { defs, source } = await loadDefs();
         elErr.textContent = source === "built-in fallback" ? "Could not load pieces.json; using built-in fallback." : "";
+        elStatus.textContent = source === "built-in fallback" ? "" : `Loaded from ${source}`;
 
-        const pieces = (defs.pieces || []).slice().sort((a, b) => (a.symbol || "").localeCompare(b.symbol || ""));
-        for (const p of pieces) {
-          if (!p || typeof p.symbol !== "string" || p.symbol.length !== 1) continue;
-          elGrid.appendChild(renderPieceCard(p));
+        function renderAll(d) {
+          elGrid.innerHTML = "";
+          const pieces = (d.pieces || []).slice().sort((a, b) => (a.symbol || "").localeCompare(b.symbol || ""));
+          for (const p of pieces) {
+            if (!p || typeof p.symbol !== "string" || p.symbol.length !== 1) continue;
+            elGrid.appendChild(renderPieceCard(p));
+          }
         }
+
+        renderAll(defs);
+
+        elFile.addEventListener("change", async (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          try {
+            const text = await file.text();
+            const parsed = JSON.parse(text);
+            if (!parsed || !Array.isArray(parsed.pieces)) throw new Error("JSON must have a 'pieces' array");
+            elErr.textContent = "";
+            elStatus.textContent = `Loaded from file: ${file.name}`;
+            renderAll(parsed);
+          } catch (err) {
+            elStatus.textContent = "";
+            elErr.textContent = `Failed to load file: ${String(err && err.message ? err.message : err)}`;
+          }
+        });
       }
 
       main();
     </script>
   </body>
 </html>
-
