@@ -1,0 +1,609 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Piece Definitions</title>
+    <style>
+      :root {
+        --bg: #0b0e14;
+        --panel: #121827;
+        --text: #e6e6e6;
+        --muted: #b7c0d0;
+        --border: #2a3550;
+        --light: #e9e1d0;
+        --dark: #8c6b4f;
+        --move: rgba(92, 255, 150, 0.28);
+        --attack: rgba(255, 120, 120, 0.28);
+        --forward: rgba(120, 220, 255, 0.25);
+      }
+
+      body {
+        margin: 0;
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+        background: radial-gradient(1200px 800px at 30% 10%, #151b2c, var(--bg));
+        color: var(--text);
+      }
+
+      .wrap {
+        max-width: 1100px;
+        margin: 24px auto;
+        padding: 0 16px;
+        display: grid;
+        gap: 14px;
+      }
+
+      header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      header h1 {
+        font-size: 18px;
+        margin: 0;
+        letter-spacing: 0.2px;
+      }
+
+      header a {
+        color: var(--muted);
+        text-decoration: none;
+        font-size: 12px;
+        border: 1px solid var(--border);
+        background: rgba(0, 0, 0, 0.16);
+        padding: 7px 10px;
+        border-radius: 999px;
+      }
+
+      header a:hover {
+        color: var(--text);
+        border-color: rgba(255, 255, 255, 0.18);
+      }
+
+      .panel {
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.02), transparent), var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 14px;
+      }
+
+      .intro {
+        display: grid;
+        gap: 6px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+        font-size: 12px;
+        color: var(--text);
+      }
+
+      .legend {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .swatch {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        border: 1px solid var(--border);
+        background: rgba(0, 0, 0, 0.18);
+        padding: 6px 10px;
+        border-radius: 999px;
+      }
+      .dot {
+        width: 12px;
+        height: 12px;
+        border-radius: 4px;
+        display: inline-block;
+      }
+      .dot.move {
+        background: var(--move);
+        border: 1px solid rgba(92, 255, 150, 0.55);
+      }
+      .dot.attack {
+        background: var(--attack);
+        border: 1px solid rgba(255, 120, 120, 0.55);
+      }
+      .dot.forward {
+        background: var(--forward);
+        border: 1px solid rgba(120, 220, 255, 0.55);
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+        gap: 12px;
+      }
+
+      .card {
+        display: grid;
+        grid-template-columns: 150px 1fr;
+        gap: 12px;
+        align-items: start;
+      }
+
+      @media (max-width: 760px) {
+        .card {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .title {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 8px;
+      }
+
+      .title h2 {
+        font-size: 15px;
+        margin: 0;
+      }
+
+      .badge {
+        font-size: 12px;
+        border: 1px solid var(--border);
+        background: rgba(0, 0, 0, 0.18);
+        color: var(--muted);
+        padding: 5px 8px;
+        border-radius: 999px;
+      }
+
+      .board {
+        width: 150px;
+        aspect-ratio: 1 / 1;
+        display: grid;
+        grid-template-columns: repeat(8, 1fr);
+        grid-template-rows: repeat(8, 1fr);
+        border-radius: 10px;
+        overflow: hidden;
+        border: 1px solid var(--border);
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+      }
+
+      .sq {
+        position: relative;
+        display: grid;
+        place-items: center;
+        user-select: none;
+        font-size: 18px;
+        line-height: 1;
+      }
+
+      .sq.light {
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.12), transparent), var(--light);
+      }
+      .sq.dark {
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent), var(--dark);
+      }
+
+      .sq::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: transparent;
+        pointer-events: none;
+      }
+
+      .sq.move::after {
+        background: var(--move);
+      }
+      .sq.attack::after {
+        background: var(--attack);
+      }
+      .sq.forward::after {
+        background: var(--forward);
+      }
+
+      .piece {
+        position: relative;
+        z-index: 1;
+        text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+      }
+
+      .piece.white {
+        color: #f7f7f7;
+      }
+
+      .piece.black {
+        color: #141414;
+        text-shadow: 0 1px 0 rgba(255, 255, 255, 0.12);
+      }
+
+      .piece.fairy {
+        font-size: 0.8em;
+        font-weight: 900;
+        padding: 0.08em 0.18em;
+        border-radius: 8px;
+        border: 1px solid rgba(0, 0, 0, 0.25);
+        background: rgba(255, 255, 255, 0.08);
+      }
+
+      .info {
+        display: grid;
+        gap: 8px;
+      }
+
+      .kv {
+        display: grid;
+        gap: 4px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .kv strong {
+        color: var(--text);
+        font-weight: 700;
+      }
+
+      .rules {
+        border: 1px solid var(--border);
+        background: rgba(0, 0, 0, 0.22);
+        border-radius: 10px;
+        padding: 10px;
+        font-size: 12px;
+        color: var(--muted);
+        line-height: 1.45;
+      }
+
+      .rules ul {
+        margin: 6px 0 0 16px;
+        padding: 0;
+      }
+
+      .error {
+        color: #ff9a9a;
+        white-space: pre-wrap;
+        font-size: 13px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <h1>Piece Definitions</h1>
+        <a href="./index.html">Back to board</a>
+      </header>
+
+      <div class="panel intro">
+        <div>
+          Reads piece definitions from <code>pieces.json</code> (served from the repo root). If it can’t load it, uses a built-in fallback.
+        </div>
+        <div class="legend">
+          <span class="swatch"><span class="dot move"></span> moves/attacks</span>
+          <span class="swatch"><span class="dot forward"></span> pawn forward</span>
+          <span class="swatch"><span class="dot attack"></span> pawn capture</span>
+        </div>
+        <div id="err" class="error"></div>
+      </div>
+
+      <div id="grid" class="grid"></div>
+    </div>
+
+    <script>
+      const FILES = "abcdefgh";
+      const RANKS = "12345678";
+      const SOLID_GLYPH = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
+
+      const DEFAULT_PIECES = {
+        version: 1,
+        pieces: [
+          {
+            id: "king",
+            name: "King",
+            symbol: "K",
+            royal: true,
+            components: [
+              {
+                type: "leaper",
+                deltas: [
+                  [-1, -1],
+                  [0, -1],
+                  [1, -1],
+                  [-1, 0],
+                  [1, 0],
+                  [-1, 1],
+                  [0, 1],
+                  [1, 1],
+                ],
+              },
+            ],
+          },
+          {
+            id: "queen",
+            name: "Queen",
+            symbol: "Q",
+            components: [{ type: "rider", dirs: [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] }],
+          },
+          { id: "rook", name: "Rook", symbol: "R", components: [{ type: "rider", dirs: [[1, 0], [-1, 0], [0, 1], [0, -1]] }] },
+          { id: "bishop", name: "Bishop", symbol: "B", components: [{ type: "rider", dirs: [[1, 1], [1, -1], [-1, 1], [-1, -1]] }] },
+          {
+            id: "knight",
+            name: "Knight",
+            symbol: "N",
+            components: [{ type: "leaper", deltas: [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]] }],
+          },
+          {
+            id: "pawn",
+            name: "Pawn",
+            symbol: "P",
+            components: [{ type: "pawn", double_from_rank_white: 2, double_from_rank_black: 7, promote_to: ["Q", "R", "B", "N"] }],
+          },
+          {
+            id: "amazon",
+            name: "Amazon",
+            symbol: "A",
+            components: [
+              { type: "rider", dirs: [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] },
+              { type: "leaper", deltas: [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]] },
+            ],
+          },
+          { id: "camel", name: "Camel", symbol: "C", components: [{ type: "leaper", deltas: [[1, 3], [3, 1], [-1, 3], [-3, 1], [1, -3], [3, -1], [-1, -3], [-3, -1]] }] },
+        ],
+      };
+
+      function sqName(sq) {
+        return FILES[sq & 7] + RANKS[sq >> 3];
+      }
+
+      function onBoard(f, r) {
+        return f >= 0 && f < 8 && r >= 0 && r < 8;
+      }
+
+      function pieceGlyph(ch) {
+        const lo = ch.toLowerCase();
+        if (SOLID_GLYPH[lo]) return { text: SOLID_GLYPH[lo], fairy: false };
+        return { text: lo.toUpperCase(), fairy: true };
+      }
+
+      async function loadDefs() {
+        const urls = ["../pieces.json", "pieces.json"];
+        for (const url of urls) {
+          try {
+            const r = await fetch(url, { cache: "no-store" });
+            if (!r.ok) continue;
+            const defs = await r.json();
+            if (defs && Array.isArray(defs.pieces)) return { defs, source: url };
+          } catch {
+            // ignore
+          }
+        }
+        return { defs: DEFAULT_PIECES, source: "built-in fallback" };
+      }
+
+      function renderBoard(container, symUpper, highlights, side) {
+        const board = document.createElement("div");
+        board.className = "board";
+        const originSq = highlights.originSq;
+        const moveSet = new Set(highlights.moves);
+        const attackSet = new Set(highlights.attacks);
+        const forwardSet = new Set(highlights.forward || []);
+
+        for (let rank = 7; rank >= 0; rank--) {
+          for (let file = 0; file < 8; file++) {
+            const sq = (rank << 3) | file;
+            const d = document.createElement("div");
+            const light = (file + rank) % 2 === 0;
+            d.className = "sq " + (light ? "light" : "dark");
+            if (sq !== originSq) {
+              if (forwardSet.has(sq)) d.className += " forward";
+              if (attackSet.has(sq)) d.className += " attack";
+              if (moveSet.has(sq)) d.className += " move";
+            }
+            if (sq === originSq) {
+              const ch = side === "w" ? symUpper : symUpper.toLowerCase();
+              const g = pieceGlyph(ch);
+              const span = document.createElement("span");
+              span.className = "piece " + (side === "w" ? "white" : "black") + (g.fairy ? " fairy" : "");
+              span.textContent = g.text;
+              span.title = `${ch} on ${sqName(sq)}`;
+              d.appendChild(span);
+            }
+            board.appendChild(d);
+          }
+        }
+        container.appendChild(board);
+      }
+
+      function computeHighlights(piece, originSq, side) {
+        const f0 = originSq & 7;
+        const r0 = originSq >> 3;
+        const moves = [];
+        const attacks = [];
+        const forward = [];
+
+        const comps = piece.components || [];
+        for (const comp of comps) {
+          if (!comp || typeof comp.type !== "string") continue;
+          if (comp.type === "leaper") {
+            for (const d of comp.deltas || []) {
+              const f = f0 + d[0];
+              const r = r0 + d[1];
+              if (!onBoard(f, r)) continue;
+              const sq = (r << 3) | f;
+              moves.push(sq);
+              attacks.push(sq);
+            }
+          } else if (comp.type === "rider") {
+            const max = Number.isFinite(comp.max) ? comp.max : 7;
+            for (const dir of comp.dirs || []) {
+              let f = f0 + dir[0];
+              let r = r0 + dir[1];
+              let steps = 0;
+              while (onBoard(f, r) && steps < max) {
+                const sq = (r << 3) | f;
+                moves.push(sq);
+                attacks.push(sq);
+                f += dir[0];
+                r += dir[1];
+                steps += 1;
+              }
+            }
+          } else if (comp.type === "pawn") {
+            const dir = side === "w" ? 1 : -1;
+            const startRank = side === "w" ? comp.double_from_rank_white ?? 2 : comp.double_from_rank_black ?? 7; // 1-based
+            const promoRank = side === "w" ? 8 : 1; // 1-based
+            const r1 = r0 + 1;
+
+            const nr = r0 + dir;
+            if (nr >= 0 && nr < 8) {
+              forward.push((nr << 3) | f0);
+              // show "double" from the configured start rank even though this is an empty-board diagram
+              if (r1 === startRank) {
+                const nr2 = r0 + 2 * dir;
+                if (nr2 >= 0 && nr2 < 8) forward.push((nr2 << 3) | f0);
+              }
+              for (const df of [-1, 1]) {
+                const nf = f0 + df;
+                if (!onBoard(nf, nr)) continue;
+                attacks.push((nr << 3) | nf);
+              }
+            }
+
+            // For pawns, "moves" are forward squares, attacks are diagonals.
+            for (const sq of forward) moves.push(sq);
+
+            // Promotion is textual below; diagram doesn't attempt to show choices.
+            void promoRank;
+          }
+        }
+
+        return {
+          originSq,
+          moves: [...new Set(moves)],
+          attacks: [...new Set(attacks)],
+          forward: forward.length ? [...new Set(forward)] : null,
+        };
+      }
+
+      function formatComponent(comp) {
+        if (!comp || typeof comp.type !== "string") return "Invalid component";
+        if (comp.type === "leaper") return `leaper deltas=${JSON.stringify(comp.deltas ?? [])}`;
+        if (comp.type === "rider") return `rider dirs=${JSON.stringify(comp.dirs ?? [])} max=${comp.max ?? 7}`;
+        if (comp.type === "pawn") {
+          const promos = (comp.promote_to || []).join("");
+          return `pawn startRanks w=${comp.double_from_rank_white ?? 2} b=${comp.double_from_rank_black ?? 7} promoteTo=${promos || "(none)"}`;
+        }
+        return `unknown type=${comp.type}`;
+      }
+
+      function pawnOrigin(side, startRank1Based) {
+        const file = 3; // d-file
+        const rank0 = startRank1Based - 1;
+        return (rank0 << 3) | file;
+      }
+
+      function renderPieceCard(piece) {
+        const sym = (piece.symbol || "").toUpperCase();
+        const name = piece.name || piece.id || sym;
+        const id = piece.id || "";
+        const royal = !!piece.royal;
+
+        const cardWrap = document.createElement("div");
+        cardWrap.className = "panel";
+
+        const title = document.createElement("div");
+        title.className = "title";
+        const h2 = document.createElement("h2");
+        h2.textContent = `${name} (${sym})`;
+        title.appendChild(h2);
+        if (royal) {
+          const badge = document.createElement("span");
+          badge.className = "badge";
+          badge.textContent = "royal";
+          title.appendChild(badge);
+        }
+        cardWrap.appendChild(title);
+
+        const card = document.createElement("div");
+        card.className = "card";
+
+        const left = document.createElement("div");
+        const right = document.createElement("div");
+        right.className = "info";
+
+        // Diagrams
+        const comps = piece.components || [];
+        const pawnComp = comps.find((c) => c && c.type === "pawn");
+        if (pawnComp) {
+          const startW = pawnComp.double_from_rank_white ?? 2;
+          const startB = pawnComp.double_from_rank_black ?? 7;
+          const wOrigin = pawnOrigin("w", startW);
+          const bOrigin = pawnOrigin("b", startB);
+          renderBoard(left, sym, computeHighlights(piece, wOrigin, "w"), "w");
+          const spacer = document.createElement("div");
+          spacer.style.height = "10px";
+          left.appendChild(spacer);
+          renderBoard(left, sym, computeHighlights(piece, bOrigin, "b"), "b");
+        } else {
+          const origin = (3 << 3) | 3; // d4
+          renderBoard(left, sym, computeHighlights(piece, origin, "w"), "w");
+        }
+
+        // Info
+        const kv = document.createElement("div");
+        kv.className = "kv";
+        kv.innerHTML =
+          `<div><strong>id</strong>: <code>${id || "(none)"}</code></div>` +
+          `<div><strong>symbol</strong>: <code>${sym}</code> / <code>${sym.toLowerCase()}</code></div>` +
+          `<div><strong>royal</strong>: <code>${royal ? "true" : "false"}</code></div>`;
+        right.appendChild(kv);
+
+        const rules = document.createElement("div");
+        rules.className = "rules";
+        const ul = document.createElement("ul");
+        for (const comp of comps) {
+          const li = document.createElement("li");
+          li.textContent = formatComponent(comp);
+          ul.appendChild(li);
+        }
+        if (!ul.childNodes.length) {
+          const li = document.createElement("div");
+          li.textContent = "(no components)";
+          rules.appendChild(li);
+        } else {
+          rules.appendChild(document.createTextNode("Components:"));
+          rules.appendChild(ul);
+        }
+        if (pawnComp) {
+          const promos = (pawnComp.promote_to || []).join(", ");
+          const extra = document.createElement("div");
+          extra.style.marginTop = "8px";
+          extra.textContent = `Promotion: to [${promos || "(none)"}] on rank 8 (white) / rank 1 (black).`;
+          rules.appendChild(extra);
+        }
+        card.appendChild(left);
+        card.appendChild(right);
+        right.appendChild(rules);
+
+        cardWrap.appendChild(card);
+        return cardWrap;
+      }
+
+      async function main() {
+        const elGrid = document.getElementById("grid");
+        const elErr = document.getElementById("err");
+        const { defs, source } = await loadDefs();
+        elErr.textContent = source === "built-in fallback" ? "Could not load pieces.json; using built-in fallback." : "";
+
+        const pieces = (defs.pieces || []).slice().sort((a, b) => (a.symbol || "").localeCompare(b.symbol || ""));
+        for (const p of pieces) {
+          if (!p || typeof p.symbol !== "string" || p.symbol.length !== 1) continue;
+          elGrid.appendChild(renderPieceCard(p));
+        }
+      }
+
+      main();
+    </script>
+  </body>
+</html>
+
