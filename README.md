@@ -33,6 +33,14 @@ Example:
 python3 generate_mate_in_n.py --mate-in 2 --count 5 --min-white-pieces 3 --max-white-pieces 5 --min-black-pieces 2 --max-black-pieces 4
 ```
 
+### Exact material (random mode)
+
+You can also fix the exact non-royal material on each side (the royal piece is always included automatically):
+
+```bash
+python3 generate_mate_in_n.py --mate-in 1 --count 5 --white-exact "QR" --black-exact "n"
+```
+
 ## Cache
 
 By default, tablebases are cached under `.cache/mate_in_n/`. Disable caching with:

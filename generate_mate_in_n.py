@@ -553,6 +553,16 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         default="QRBN",
         help="Non-royal piece symbols to use in random mode (e.g. 'QRBNA' to include Amazon).",
     )
+    p.add_argument(
+        "--white-exact",
+        default=None,
+        help="Random mode: exact WHITE non-royal pieces to place (e.g. 'QQRN'); overrides --random-piece-symbols and min/max counts.",
+    )
+    p.add_argument(
+        "--black-exact",
+        default=None,
+        help="Random mode: exact BLACK non-royal pieces to place (e.g. 'qrn' or 'QRN'); overrides --random-piece-symbols and min/max counts.",
+    )
     p.add_argument("--min-black-pieces", type=int, default=2, help="Includes king. Random mode only.")
     p.add_argument("--max-black-pieces", type=int, default=4, help="Includes king. Random mode only.")
     p.add_argument("--min-white-pieces", type=int, default=3, help="Includes king. Random mode only.")
@@ -984,30 +994,69 @@ def main(argv: Sequence[str]) -> int:
             print(f"error: {e}", file=sys.stderr)
             return 2
 
-        pool = []
-        for ch in args.random_piece_symbols.strip():
-            if not ch.isalpha() or len(ch) != 1:
-                continue
-            up = ch.upper()
-            if not pieces.is_defined_symbol(up):
-                print(f"error: unknown random piece symbol {up!r} (not in {args.pieces})", file=sys.stderr)
-                return 2
-            if pieces.is_royal(ord(up)):
-                print(f"error: random piece symbol {up!r} is royal; exclude it from --random-piece-symbols", file=sys.stderr)
-                return 2
-            pool.append(up)
-        if not pool:
-            print("error: --random-piece-symbols produced an empty pool", file=sys.stderr)
+        royal_up = pieces.royal_symbol_upper()
+
+        def parse_exact(label: str, s: str | None) -> list[str] | None:
+            if s is None:
+                return None
+            out: list[str] = []
+            for ch in s.strip():
+                if not ch.isalpha() or len(ch) != 1:
+                    continue
+                up = ch.upper()
+                if up == royal_up:
+                    print(
+                        f"error: {label} includes royal piece {royal_up!r}; "
+                        f"omit it (it is always included automatically)",
+                        file=sys.stderr,
+                    )
+                    return None
+                if not pieces.is_defined_symbol(up):
+                    print(f"error: unknown piece symbol {up!r} (not in {args.pieces})", file=sys.stderr)
+                    return None
+                if pieces.is_royal(ord(up)):
+                    print(f"error: piece symbol {up!r} is royal; cannot be used in {label}", file=sys.stderr)
+                    return None
+                out.append(up)
+            return out
+
+        white_exact = parse_exact("--white-exact", args.white_exact)
+        if args.white_exact is not None and white_exact is None:
+            return 2
+        black_exact = parse_exact("--black-exact", args.black_exact)
+        if args.black_exact is not None and black_exact is None:
             return 2
 
-        def random_position_fairy(rng: random.Random, white_pieces: int, black_pieces: int) -> fe.Position | None:
-            if white_pieces < 1 or black_pieces < 1:
-                return None
+        pool: list[str] = []
+        if white_exact is None or black_exact is None:
+            for ch in args.random_piece_symbols.strip():
+                if not ch.isalpha() or len(ch) != 1:
+                    continue
+                up = ch.upper()
+                if not pieces.is_defined_symbol(up):
+                    print(f"error: unknown random piece symbol {up!r} (not in {args.pieces})", file=sys.stderr)
+                    return 2
+                if pieces.is_royal(ord(up)):
+                    print(
+                        f"error: random piece symbol {up!r} is royal; exclude it from --random-piece-symbols",
+                        file=sys.stderr,
+                    )
+                    return 2
+                pool.append(up)
+            if not pool:
+                print("error: --random-piece-symbols produced an empty pool", file=sys.stderr)
+                return 2
+
+        def random_position_fairy(
+            rng: random.Random,
+            white_nonroyal: list[str],
+            black_nonroyal: list[str],
+        ) -> fe.Position | None:
             squares = list(range(64))
             rng.shuffle(squares)
             b = bytearray([0]) * 64
 
-            w_roy = pieces.royal_symbol_upper()
+            w_roy = royal_up
             b_roy = pieces.royal_symbol_lower()
 
             w_sq = squares.pop()
@@ -1022,16 +1071,16 @@ def main(argv: Sequence[str]) -> int:
             if b_sq is None:
                 return None
 
-            for _ in range(white_pieces - 1):
+            for sym in white_nonroyal:
                 if not squares:
                     return None
                 sq = squares.pop()
-                b[sq] = ord(rng.choice(pool))
-            for _ in range(black_pieces - 1):
+                b[sq] = ord(sym)
+            for sym in black_nonroyal:
                 if not squares:
                     return None
                 sq = squares.pop()
-                b[sq] = ord(rng.choice(pool).lower())
+                b[sq] = ord(sym.lower())
 
             pos = fe.Position(board=bytes(b), turn=WHITE, white_royal=w_sq, black_royal=b_sq)
             # White to move => black must not already be in check (illegal position).
@@ -1045,9 +1094,21 @@ def main(argv: Sequence[str]) -> int:
         attempts = 0
         while found < args.count and attempts < args.max_attempts:
             attempts += 1
-            wcount = rng.randint(args.min_white_pieces, args.max_white_pieces)
-            bcount = rng.randint(args.min_black_pieces, args.max_black_pieces)
-            pos = random_position_fairy(rng, wcount, bcount)
+            if white_exact is None:
+                wcount = rng.randint(args.min_white_pieces, args.max_white_pieces)
+                white_nonroyal = [rng.choice(pool) for _ in range(wcount - 1)]
+            else:
+                white_nonroyal = white_exact
+                wcount = 1 + len(white_nonroyal)
+
+            if black_exact is None:
+                bcount = rng.randint(args.min_black_pieces, args.max_black_pieces)
+                black_nonroyal = [rng.choice(pool) for _ in range(bcount - 1)]
+            else:
+                black_nonroyal = black_exact
+                bcount = 1 + len(black_nonroyal)
+
+            pos = random_position_fairy(rng, white_nonroyal, black_nonroyal)
             if pos is None:
                 continue
 
