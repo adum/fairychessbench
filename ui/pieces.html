@@ -13,9 +13,9 @@
         --border: #2a3550;
         --light: #e9e1d0;
         --dark: #8c6b4f;
-        --move: rgba(92, 255, 150, 0.28);
-        --attack: rgba(255, 120, 120, 0.28);
-        --forward: rgba(120, 220, 255, 0.25);
+        --move: rgba(40, 220, 120, 0.22);
+        --attack: rgba(255, 70, 70, 0.22);
+        --forward: rgba(70, 190, 255, 0.22);
       }
 
       body {
@@ -206,6 +206,14 @@
         pointer-events: none;
       }
 
+      .sq::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        z-index: 2;
+      }
+
       .sq.move::after {
         background: var(--move);
       }
@@ -214,6 +222,35 @@
       }
       .sq.forward::after {
         background: var(--forward);
+      }
+
+      .sq.move::before {
+        width: 11px;
+        height: 11px;
+        inset: auto;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        border-radius: 999px;
+        background: rgba(0, 150, 70, 0.55);
+        box-shadow:
+          0 0 0 2px rgba(255, 255, 255, 0.18),
+          0 0 0 3px rgba(0, 0, 0, 0.25);
+      }
+
+      .sq.forward.move::before {
+        background: rgba(0, 120, 190, 0.6);
+      }
+
+      .sq.attack:not(.move)::before {
+        inset: 14%;
+        border-radius: 999px;
+        border: 3px solid rgba(170, 0, 0, 0.7);
+        box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.18);
+      }
+
+      .sq.move.attack::before {
+        background: rgba(120, 70, 200, 0.55);
       }
 
       .piece {
