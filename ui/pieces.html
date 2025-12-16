@@ -131,13 +131,13 @@
 
       .grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+        grid-template-columns: 1fr;
         gap: 12px;
       }
 
       .card {
         display: grid;
-        grid-template-columns: 150px 1fr;
+        grid-template-columns: 280px 1fr;
         gap: 12px;
         align-items: start;
       }
@@ -171,7 +171,7 @@
       }
 
       .board {
-        width: 150px;
+        width: 280px;
         aspect-ratio: 1 / 1;
         display: grid;
         grid-template-columns: repeat(8, 1fr);
@@ -187,7 +187,7 @@
         display: grid;
         place-items: center;
         user-select: none;
-        font-size: 18px;
+        font-size: 26px;
         line-height: 1;
       }
 
@@ -232,12 +232,29 @@
       }
 
       .piece.fairy {
-        font-size: 0.8em;
+        font-size: 0.7em;
         font-weight: 900;
         padding: 0.08em 0.18em;
         border-radius: 8px;
         border: 1px solid rgba(0, 0, 0, 0.25);
         background: rgba(255, 255, 255, 0.08);
+      }
+
+      .diagrams {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        align-items: flex-start;
+      }
+
+      .diagram {
+        display: grid;
+        gap: 6px;
+      }
+
+      .diagram .label {
+        font-size: 12px;
+        color: var(--muted);
       }
 
       .info {
@@ -558,15 +575,33 @@
         const comps = piece.components || [];
         const pawnComp = comps.find((c) => c && c.type === "pawn");
         if (pawnComp) {
+          const wrap = document.createElement("div");
+          wrap.className = "diagrams";
+
           const startW = pawnComp.double_from_rank_white ?? 2;
           const startB = pawnComp.double_from_rank_black ?? 7;
           const wOrigin = pawnOrigin("w", startW);
           const bOrigin = pawnOrigin("b", startB);
-          renderBoard(left, sym, computeHighlights(piece, wOrigin, "w"), "w");
-          const spacer = document.createElement("div");
-          spacer.style.height = "10px";
-          left.appendChild(spacer);
-          renderBoard(left, sym, computeHighlights(piece, bOrigin, "b"), "b");
+
+          const d1 = document.createElement("div");
+          d1.className = "diagram";
+          const l1 = document.createElement("div");
+          l1.className = "label";
+          l1.textContent = "White pawn";
+          d1.appendChild(l1);
+          renderBoard(d1, sym, computeHighlights(piece, wOrigin, "w"), "w");
+
+          const d2 = document.createElement("div");
+          d2.className = "diagram";
+          const l2 = document.createElement("div");
+          l2.className = "label";
+          l2.textContent = "Black pawn";
+          d2.appendChild(l2);
+          renderBoard(d2, sym, computeHighlights(piece, bOrigin, "b"), "b");
+
+          wrap.appendChild(d1);
+          wrap.appendChild(d2);
+          left.appendChild(wrap);
         } else {
           const origin = (3 << 3) | 3; // d4
           renderBoard(left, sym, computeHighlights(piece, origin, "w"), "w");
