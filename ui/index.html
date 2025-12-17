@@ -312,6 +312,29 @@
         overflow: auto;
       }
 
+      .pieceinfo {
+        background: rgba(0, 0, 0, 0.18);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 10px;
+        font-size: 12px;
+        line-height: 1.35;
+        color: var(--text);
+      }
+
+      .pieceinfo .muted {
+        color: var(--muted);
+      }
+
+      .pieceinfo ul {
+        margin: 6px 0 0 18px;
+        padding: 0;
+      }
+
+      .pieceinfo li {
+        margin: 3px 0;
+      }
+
       .pill {
         display: inline-flex;
         align-items: center;
@@ -371,12 +394,13 @@
 
       <div class="board-area">
         <div class="board panel" id="board" aria-label="Chess board"></div>
-        <div class="panel meta">
-          <div class="status" id="status"></div>
-	          <div class="moves" id="moves" aria-label="Move list"></div>
-	          <div class="status">
-	            Notes: castling and en-passant are not supported; pawn promotions use the first option in `pieces.json`.
-	          </div>
+	        <div class="panel meta">
+	          <div class="status" id="status"></div>
+	          <div class="pieceinfo" id="pieceInfo" aria-label="Piece info"></div>
+		          <div class="moves" id="moves" aria-label="Move list"></div>
+		          <div class="status">
+		            Notes: castling and en-passant are not supported; pawn promotions use the first option in `pieces.json`.
+		          </div>
 	        </div>
 	      </div>
     </div>
@@ -1115,19 +1139,21 @@
       const elFen = document.getElementById("fen");
       const elLoad = document.getElementById("load");
       const elReset = document.getElementById("reset");
-      const elCopy = document.getElementById("copy");
-      const elErr = document.getElementById("err");
-	      const elStatus = document.getElementById("status");
-	      const elMoves = document.getElementById("moves");
-	      const elComputer = document.getElementById("computer");
-	      const elPiecesFile = document.getElementById("piecesFile");
+	      const elCopy = document.getElementById("copy");
+	      const elErr = document.getElementById("err");
+		      const elStatus = document.getElementById("status");
+		      const elPieceInfo = document.getElementById("pieceInfo");
+		      const elMoves = document.getElementById("moves");
+		      const elComputer = document.getElementById("computer");
+		      const elPiecesFile = document.getElementById("piecesFile");
 
-      let loaded = null;
-      let state = null;
-      let selectedSq = null;
-      let selectedMoves = [];
-      let allLegal = [];
-      let moveHistory = [];
+	      let loaded = null;
+	      let state = null;
+	      let inspectedSq = null;
+	      let selectedSq = null;
+	      let selectedMoves = [];
+	      let allLegal = [];
+	      let moveHistory = [];
 
       function clearError() {
         elErr.textContent = "";
@@ -1147,11 +1173,11 @@
         else selectedMoves = [];
       }
 
-      function renderStatus() {
-        if (!state) {
-          elStatus.innerHTML = "<strong>No position loaded.</strong>";
-          elBoard.classList.remove("checkmate");
-          return;
+	      function renderStatus() {
+	        if (!state) {
+	          elStatus.innerHTML = "<strong>No position loaded.</strong>";
+	          elBoard.classList.remove("checkmate");
+	          return;
         }
         const turn = state.turn === "w" ? "White" : "Black";
         const check = inCheck(state, state.turn);
@@ -1162,14 +1188,97 @@
         if (over === "checkmate") parts.push("— checkmate");
         else if (over === "stalemate") parts.push("— stalemate");
         else if (check) parts.push("— check");
-        elStatus.innerHTML = parts.join(" ");
-      }
+	        elStatus.innerHTML = parts.join(" ");
+	      }
 
-      function renderMoves() {
-        if (moveHistory.length === 0) {
-          elMoves.textContent = "(no moves yet)";
-          return;
-        }
+	      function escapeHtml(s) {
+	        return String(s)
+	          .replaceAll("&", "&amp;")
+	          .replaceAll("<", "&lt;")
+	          .replaceAll(">", "&gt;")
+	          .replaceAll('"', "&quot;")
+	          .replaceAll("'", "&#39;");
+	      }
+
+	      function describePieceSpecials(def) {
+	        const specials = [];
+	        if (def && def.royal) specials.push("Royal piece (cannot be captured).");
+
+	        const comps = (def && def.components) || [];
+	        for (const c of comps) {
+	          if (!c || typeof c.type !== "string") continue;
+	          if (c.type === "allow_friendly_capture" && c.enabled !== false) {
+	            specials.push("May capture friendly pieces (excluding royals).");
+	          } else if (c.type === "on_friendly_capture_explode_adjacent") {
+	            const radius = Number.isFinite(c.radius) ? Math.max(1, Math.min(7, Math.trunc(c.radius))) : 1;
+	            const incDiag = c.include_diagonal !== false;
+	            specials.push(
+	              `On friendly capture, removes non-royal pieces in radius ${radius} (${incDiag ? "includes" : "excludes"} diagonals).`
+	            );
+	          } else if (c.type === "constraint_adjacent_enemy") {
+	            const incStart = c.include_start !== false;
+	            const incMid = c.include_intermediate !== false;
+	            const incEnd = c.include_end !== false;
+	            const parts = [];
+	            if (incStart) parts.push("start");
+	            if (incMid) parts.push("path");
+	            if (incEnd) parts.push("end");
+	            specials.push(`Move requires an adjacent enemy at: ${parts.length ? parts.join(", ") : "(no squares)"}.`);
+	          } else if (c.type === "pawn") {
+	            specials.push("Promotes on the last rank (UI uses the first promote_to option).");
+	          } else if (c.type === "bouncer") {
+	            specials.push("Bounces off board edges while moving (reflecting directions).");
+	          }
+	        }
+
+	        return Array.from(new Set(specials));
+	      }
+
+	      function renderPieceInfo() {
+	        if (!elPieceInfo) return;
+	        const hint = `<span class="muted">Click a piece to see its info.</span>`;
+	        if (!state) {
+	          elPieceInfo.innerHTML = hint;
+	          return;
+	        }
+	        if (inspectedSq == null) {
+	          elPieceInfo.innerHTML = hint;
+	          return;
+	        }
+	        const p = state.board[inspectedSq];
+	        if (!p) {
+	          inspectedSq = null;
+	          elPieceInfo.innerHTML = hint;
+	          return;
+	        }
+
+	        const def = pieceDefFor(p);
+	        const sym = String(p);
+	        const side = pieceColor(p) === "w" ? "White" : "Black";
+	        const name = def ? def.name || def.id || sym.toUpperCase() : sym.toUpperCase();
+	        const specials = def ? describePieceSpecials(def) : [];
+	        const turnHint =
+	          pieceColor(p) === state.turn ? "" : `<div class="muted">Not to move (moves not highlighted).</div>`;
+
+	        if (specials.length === 0) {
+	          elPieceInfo.innerHTML =
+	            `<div><strong>${escapeHtml(side)} ${escapeHtml(name)}</strong> <span class="muted">(${escapeHtml(sym)})</span></div>` +
+	            turnHint;
+	          return;
+	        }
+
+	        const lis = specials.map((t) => `<li>${escapeHtml(t)}</li>`).join("");
+	        elPieceInfo.innerHTML =
+	          `<div><strong>${escapeHtml(side)} ${escapeHtml(name)}</strong> <span class="muted">(${escapeHtml(sym)})</span></div>` +
+	          turnHint +
+	          `<ul>${lis}</ul>`;
+	      }
+
+	      function renderMoves() {
+	        if (moveHistory.length === 0) {
+	          elMoves.textContent = "(no moves yet)";
+	          return;
+	        }
         const lines = [];
         for (let i = 0; i < moveHistory.length; i += 2) {
           const n = 1 + i / 2;
@@ -1242,34 +1351,37 @@
         selectedMoves = allLegal.filter((m) => m.from === sq);
       }
 
-      function tryMoveTo(toSq) {
-        if (!state || selectedSq == null) return false;
-        const move = selectedMoves.find((m) => m.to === toSq);
-        if (!move) return false;
-        const uci = moveToUCI(state, move);
-        state = applyMove(state, move);
-        moveHistory.push(uci);
-        clearSelection();
-        refreshLegal();
-        renderAll();
+	      function tryMoveTo(toSq) {
+	        if (!state || selectedSq == null) return false;
+	        const move = selectedMoves.find((m) => m.to === toSq);
+	        if (!move) return false;
+	        const uci = moveToUCI(state, move);
+	        if (inspectedSq === move.from) inspectedSq = move.to;
+	        state = applyMove(state, move);
+	        moveHistory.push(uci);
+	        clearSelection();
+	        refreshLegal();
+	        renderAll();
         return true;
       }
 
-	      function onSquareClick(e) {
-	        clearError();
-	        if (!state) return;
-	        const sq = Number(e.currentTarget.dataset.sq);
-	        if (!Number.isInteger(sq)) return;
+		      function onSquareClick(e) {
+		        clearError();
+		        if (!state) return;
+		        const sq = Number(e.currentTarget.dataset.sq);
+		        if (!Number.isInteger(sq)) return;
 
-	        const over = gameOverStatus(state);
-	        if (over) return;
+		        const over = gameOverStatus(state);
+		        if (over) return;
 
-	        if (selectedSq != null && sq === selectedSq) {
-	          clearSelection();
-	          refreshLegal();
-	          renderBoard();
-	          return;
-	        }
+		        if (state.board[sq]) inspectedSq = sq;
+
+		        if (selectedSq != null && sq === selectedSq) {
+		          clearSelection();
+		          refreshLegal();
+		          renderAll();
+		          return;
+		        }
 
 	        if (selectedSq != null) {
 	          if (tryMoveTo(sq)) {
@@ -1277,19 +1389,20 @@
 	            return;
 	          }
 	        }
-        clearSelection();
-        refreshLegal();
-        selectSquare(sq);
-        renderBoard();
-      }
+	        clearSelection();
+	        refreshLegal();
+	        selectSquare(sq);
+	        renderAll();
+	      }
 
-      function renderAll() {
-        renderStatus();
-        renderMoves();
-        renderBoard();
-        elReset.disabled = !loaded;
-        elCopy.disabled = !state;
-      }
+	      function renderAll() {
+	        renderStatus();
+	        renderPieceInfo();
+	        renderMoves();
+	        renderBoard();
+	        elReset.disabled = !loaded;
+	        elCopy.disabled = !state;
+	      }
 
 	      const piecesReady = loadPieces();
 
@@ -1301,31 +1414,34 @@
 	          setError("Paste a FEN first.");
 	          return;
 	        }
-        try {
-          loaded = parseFEN(fen);
-          state = cloneState(loaded);
-          moveHistory = [];
-          clearSelection();
-          refreshLegal();
-          renderAll();
-        } catch (err) {
-          loaded = null;
-          state = null;
-          moveHistory = [];
-          clearSelection();
-          renderAll();
-          setError(String(err && err.message ? err.message : err));
-        }
-      }
+	        try {
+	          loaded = parseFEN(fen);
+	          state = cloneState(loaded);
+	          moveHistory = [];
+	          inspectedSq = null;
+	          clearSelection();
+	          refreshLegal();
+	          renderAll();
+	        } catch (err) {
+	          loaded = null;
+	          state = null;
+	          moveHistory = [];
+	          inspectedSq = null;
+	          clearSelection();
+	          renderAll();
+	          setError(String(err && err.message ? err.message : err));
+	        }
+	      }
 
-      function resetToLoaded() {
-        if (!loaded) return;
-        state = cloneState(loaded);
-        moveHistory = [];
-        clearSelection();
-        refreshLegal();
-        renderAll();
-      }
+	      function resetToLoaded() {
+	        if (!loaded) return;
+	        state = cloneState(loaded);
+	        moveHistory = [];
+	        inspectedSq = null;
+	        clearSelection();
+	        refreshLegal();
+	        renderAll();
+	      }
 
       async function copyCurrentFEN() {
         if (!state) return;
@@ -1351,15 +1467,16 @@
         const uci = moveToUCI(state, move);
 
         // Small delay so the human move "lands" first.
-        setTimeout(() => {
-          if (!state) return;
-          const over2 = gameOverStatus(state);
-          if (over2) return;
-          state = applyMove(state, move);
-          moveHistory.push(uci);
-          clearSelection();
-          refreshLegal();
-          renderAll();
+	        setTimeout(() => {
+	          if (!state) return;
+	          const over2 = gameOverStatus(state);
+	          if (over2) return;
+	          if (inspectedSq === move.from) inspectedSq = move.to;
+	          state = applyMove(state, move);
+	          moveHistory.push(uci);
+	          clearSelection();
+	          refreshLegal();
+	          renderAll();
         }, 220);
       }
 
