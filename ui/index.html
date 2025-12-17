@@ -417,6 +417,15 @@
 	            symbol: "Q",
 	            components: [{ type: "rider", dirs: [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] }],
 	          },
+	          {
+	            id: "proximity_queen",
+	            name: "Proximity Queen",
+	            symbol: "V",
+	            components: [
+	              { type: "rider", dirs: [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] },
+	              { type: "constraint_adjacent_enemy", include_start: true, include_intermediate: true, include_end: true },
+	            ],
+	          },
 	          { id: "rook", name: "Rook", symbol: "R", components: [{ type: "rider", dirs: [[1, 0], [-1, 0], [0, 1], [0, -1]] }] },
 	          { id: "bishop", name: "Bishop", symbol: "B", components: [{ type: "rider", dirs: [[1, 1], [1, -1], [-1, 1], [-1, -1]] }] },
 	          {
@@ -688,6 +697,60 @@
 	        return PIECESET.byLower.get(ch.toLowerCase()) ?? null;
 	      }
 
+	      function splitComponents(def) {
+	        const comps = def.components || [];
+	        const constraints = [];
+	        const movers = [];
+	        for (const c of comps) {
+	          if (!c || typeof c.type !== "string") continue;
+	          if (c.type.startsWith("constraint_")) constraints.push(c);
+	          else movers.push(c);
+	        }
+	        return { movers, constraints };
+	      }
+
+	      function hasAdjacentEnemyAt(s, sq, usColor) {
+	        const b = s.board;
+	        const f0 = sq & 7;
+	        const r0 = sq >> 3;
+	        for (let df = -1; df <= 1; df++) {
+	          for (let dr = -1; dr <= 1; dr++) {
+	            if (df === 0 && dr === 0) continue;
+	            const f = f0 + df;
+	            const r = r0 + dr;
+	            if (f < 0 || f > 7 || r < 0 || r > 7) continue;
+	            const p = b[(r << 3) | f];
+	            if (p && pieceColor(p) !== usColor) return true;
+	          }
+	        }
+	        return false;
+	      }
+
+	      function constraintsOk(constraints, s, usColor, path) {
+	        if (!constraints.length) return true;
+	        if (!path || path.length === 0) return false;
+	        for (const c of constraints) {
+	          if (c.type === "constraint_adjacent_enemy") {
+	            const incStart = c.include_start !== false;
+	            const incMid = c.include_intermediate !== false;
+	            const incEnd = c.include_end !== false;
+	            let ok = false;
+	            if (incStart && hasAdjacentEnemyAt(s, path[0], usColor)) ok = true;
+	            if (!ok && incEnd && hasAdjacentEnemyAt(s, path[path.length - 1], usColor)) ok = true;
+	            if (!ok && incMid && path.length > 2) {
+	              for (let i = 1; i < path.length - 1; i++) {
+	                if (hasAdjacentEnemyAt(s, path[i], usColor)) {
+	                  ok = true;
+	                  break;
+	                }
+	              }
+	            }
+	            if (!ok) return false;
+	          }
+	        }
+	        return true;
+	      }
+
 	      function isSquareAttacked(s, square, byColor) {
 	        const b = s.board;
 	        const by = byColor;
@@ -697,26 +760,30 @@
 	          if (pieceColor(p) !== by) continue;
 	          const def = pieceDefFor(p);
 	          if (!def) continue;
+	          const { movers, constraints } = splitComponents(def);
 	          const f0 = from & 7;
 	          const r0 = from >> 3;
-	          for (const comp of def.components || []) {
+	          for (const comp of movers) {
 	            if (!comp || typeof comp.type !== "string") continue;
 	            if (comp.type === "leaper") {
 	              for (const d of comp.deltas || []) {
 	                const f = f0 + d[0];
 	                const r = r0 + d[1];
 	                if (f < 0 || f > 7 || r < 0 || r > 7) continue;
-	                if (((r << 3) | f) === square) return true;
+	                const to = (r << 3) | f;
+	                if (to === square && constraintsOk(constraints, s, by, [from, to])) return true;
 	              }
 	            } else if (comp.type === "rider") {
 	              const max = Number.isFinite(comp.max) ? comp.max : 7;
 	              for (const dir of comp.dirs || []) {
+	                const path = [from];
 	                let f = f0 + dir[0];
 	                let r = r0 + dir[1];
 	                let steps = 0;
 	                while (f >= 0 && f < 8 && r >= 0 && r < 8 && steps < max) {
 	                  const sq = (r << 3) | f;
-	                  if (sq === square) return true;
+	                  path.push(sq);
+	                  if (sq === square && constraintsOk(constraints, s, by, path)) return true;
 	                  if (b[sq]) break;
 	                  f += dir[0];
 	                  r += dir[1];
@@ -729,7 +796,8 @@
 	                const f = f0 + df;
 	                const r = r0 + dir;
 	                if (f < 0 || f > 7 || r < 0 || r > 7) continue;
-	                if (((r << 3) | f) === square) return true;
+	                const to = (r << 3) | f;
+	                if (to === square && constraintsOk(constraints, s, by, [from, to])) return true;
 	              }
 	            } else if (comp.type === "bouncer") {
 	              const max = Number.isFinite(comp.max) ? comp.max : 256;
@@ -738,6 +806,7 @@
 	                let dr = dir[1];
 	                let f = f0;
 	                let r = r0;
+	                const path = [from];
 	                const seen = new Set();
 	                let steps = 0;
 	                while (steps < max) {
@@ -755,18 +824,19 @@
 	                    nr = r + dr;
 	                  }
 	                  const sq = (nr << 3) | nf;
-	                  if (sq === square) return true;
+	                  path.push(sq);
+	                  if (sq === square && constraintsOk(constraints, s, by, path)) return true;
 	                  if (b[sq]) break;
 	                  f = nf;
 	                  r = nr;
 	                  steps += 1;
 	                }
 	              }
-	            }
-	          }
-	        }
-	        return false;
-	      }
+		            }
+		          }
+		        }
+		        return false;
+		      }
 
 	      function inCheck(s, color) {
 	        const royalSq = findRoyal(s, color);
@@ -800,10 +870,11 @@
 	          if (pieceColor(p) !== us) continue;
 	          const def = pieceDefFor(p);
 	          if (!def) continue;
+	          const { movers, constraints } = splitComponents(def);
 
 	          const f0 = from & 7;
 	          const r0 = from >> 3;
-	          for (const comp of def.components || []) {
+	          for (const comp of movers) {
 	            if (!comp || typeof comp.type !== "string") continue;
 	            if (comp.type === "leaper") {
 	              for (const d of comp.deltas || []) {
@@ -814,11 +885,12 @@
 	                const t = b[to];
 	                if (t && pieceColor(t) === us) continue;
 	                if (t === enemyRoyal) continue;
-	                moves.push({ from, to });
+	                if (constraintsOk(constraints, s, us, [from, to])) moves.push({ from, to });
 	              }
 	            } else if (comp.type === "rider") {
 	              const max = Number.isFinite(comp.max) ? comp.max : 7;
 	              for (const dir of comp.dirs || []) {
+	                const path = [from];
 	                let f = f0 + dir[0];
 	                let r = r0 + dir[1];
 	                let steps = 0;
@@ -827,7 +899,8 @@
 	                  const t = b[to];
 	                  if (t && pieceColor(t) === us) break;
 	                  if (t === enemyRoyal) break;
-	                  moves.push({ from, to });
+	                  path.push(to);
+	                  if (constraintsOk(constraints, s, us, path)) moves.push({ from, to });
 	                  if (t) break;
 	                  f += dir[0];
 	                  r += dir[1];
@@ -847,14 +920,14 @@
 	                    const opts = comp.promote_to || ["Q"];
 	                    for (const sym of opts) {
 	                      const promo = us === "w" ? sym.toUpperCase() : sym.toLowerCase();
-	                      moves.push({ from, to: one, promo });
+	                      if (constraintsOk(constraints, s, us, [from, one])) moves.push({ from, to: one, promo });
 	                    }
 	                  } else {
-	                    moves.push({ from, to: one });
+	                    if (constraintsOk(constraints, s, us, [from, one])) moves.push({ from, to: one });
 	                  }
 	                  if (r1 === startRank) {
 	                    const two = ((r0 + 2 * dir) << 3) | f0;
-	                    if (!b[two]) moves.push({ from, to: two });
+	                    if (!b[two] && constraintsOk(constraints, s, us, [from, one, two])) moves.push({ from, to: two });
 	                  }
 	                }
 	                for (const df of [-1, 1]) {
@@ -869,10 +942,10 @@
 	                    const opts = comp.promote_to || ["Q"];
 	                    for (const sym of opts) {
 	                      const promo = us === "w" ? sym.toUpperCase() : sym.toLowerCase();
-	                      moves.push({ from, to, promo });
+	                      if (constraintsOk(constraints, s, us, [from, to])) moves.push({ from, to, promo });
 	                    }
 	                  } else {
-	                    moves.push({ from, to });
+	                    if (constraintsOk(constraints, s, us, [from, to])) moves.push({ from, to });
 	                  }
 	                }
 	              }
@@ -885,6 +958,7 @@
 	                let r = r0;
 	                const seen = new Set();
 	                const yielded = new Set();
+	                const path = [from];
 	                let steps = 0;
 	                while (steps < max) {
 	                  const key = `${f},${r},${df},${dr}`;
@@ -904,8 +978,9 @@
 	                  const t = b[to];
 	                  if (t && pieceColor(t) === us) break;
 	                  if (t === enemyRoyal) break;
+	                  path.push(to);
 	                  if (!yielded.has(to)) {
-	                    moves.push({ from, to });
+	                    if (constraintsOk(constraints, s, us, path)) moves.push({ from, to });
 	                    yielded.add(to);
 	                  }
 	                  if (t) break;
@@ -914,11 +989,11 @@
 	                  steps += 1;
 	                }
 	              }
-	            }
-	          }
-	        }
-	        return moves;
-	      }
+		            }
+		          }
+		        }
+		        return moves;
+		      }
 
       function genLegalMoves(s) {
         const us = s.turn;

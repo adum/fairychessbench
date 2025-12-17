@@ -408,6 +408,15 @@
             symbol: "Q",
             components: [{ type: "rider", dirs: [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] }],
           },
+          {
+            id: "proximity_queen",
+            name: "Proximity Queen",
+            symbol: "V",
+            components: [
+              { type: "rider", dirs: [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] },
+              { type: "constraint_adjacent_enemy", include_start: true, include_intermediate: true, include_end: true },
+            ],
+          },
           { id: "rook", name: "Rook", symbol: "R", components: [{ type: "rider", dirs: [[1, 0], [-1, 0], [0, 1], [0, -1]] }] },
           { id: "bishop", name: "Bishop", symbol: "B", components: [{ type: "rider", dirs: [[1, 1], [1, -1], [-1, 1], [-1, -1]] }] },
           {
@@ -607,6 +616,13 @@
         if (comp.type === "leaper") return `leaper deltas=${JSON.stringify(comp.deltas ?? [])}`;
         if (comp.type === "rider") return `rider dirs=${JSON.stringify(comp.dirs ?? [])} max=${comp.max ?? 7}`;
         if (comp.type === "bouncer") return `bouncer dirs=${JSON.stringify(comp.dirs ?? [])} max=${comp.max ?? 256}`;
+        if (comp.type === "constraint_adjacent_enemy") {
+          const s = comp.include_start !== false ? "start" : "";
+          const m = comp.include_intermediate !== false ? "intermediate" : "";
+          const e = comp.include_end !== false ? "end" : "";
+          const parts = [s, m, e].filter(Boolean).join(",");
+          return `constraint adjacent-enemy-on-path include=[${parts || "none"}]`;
+        }
         if (comp.type === "pawn") {
           const promos = (comp.promote_to || []).join("");
           return `pawn startRanks w=${comp.double_from_rank_white ?? 2} b=${comp.double_from_rank_black ?? 7} promoteTo=${promos || "(none)"}`;

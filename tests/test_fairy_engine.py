@@ -206,6 +206,34 @@ class TestPawn(unittest.TestCase):
         self.assertIn("d7d5", moves)
 
 
+class TestProximityConstraint(unittest.TestCase):
+    def test_proximity_queen_requires_adjacent_enemy_somewhere_on_path(self) -> None:
+        engine = fe.Engine(fe.default_pieces())
+        # No adjacent enemies near d4 or d5, so a short move like d4->d5 is illegal.
+        pos = engine.parse_fen(fen_from_map({"e1": "K", "h8": "k", "d4": "V"}, "w"))
+        moves = uci_set(engine, pos)
+        self.assertNotIn("d4d5", moves)
+        # But moving to g7 ends adjacent to the enemy king on h8, so it is legal.
+        self.assertIn("d4g7", moves)
+
+    def test_proximity_queen_start_adjacency_enables_moves(self) -> None:
+        engine = fe.Engine(fe.default_pieces())
+        # Enemy next to start square satisfies the constraint immediately.
+        pos = engine.parse_fen(fen_from_map({"e1": "K", "h8": "k", "d4": "V", "e5": "n"}, "w"))
+        moves = uci_set(engine, pos)
+        self.assertIn("d4d5", moves)
+        self.assertIn("d4h4", moves)
+
+    def test_proximity_queen_attack_is_constrained(self) -> None:
+        engine = fe.Engine(fe.default_pieces())
+        pos = engine.parse_fen(fen_from_map({"e1": "K", "a8": "k", "d4": "V"}, "w"))
+        # Queen-line exists to h4, but no adjacent enemy anywhere along the path, so it is not attacked.
+        self.assertFalse(engine.is_square_attacked(pos, fe.parse_sq("h4"), fe.WHITE))
+        # Add an enemy piece adjacent to a path square (g5 adjacent to h4 / g4).
+        pos2 = engine.parse_fen(fen_from_map({"e1": "K", "a8": "k", "d4": "V", "g5": "n"}, "w"))
+        self.assertTrue(engine.is_square_attacked(pos2, fe.parse_sq("h4"), fe.WHITE))
+
+
 class TestLegality(unittest.TestCase):
     def test_pinned_piece_cannot_move(self) -> None:
         engine = fe.Engine(fe.default_pieces())

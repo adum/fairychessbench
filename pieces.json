@@ -30,6 +30,23 @@
       ]
     },
     {
+      "id": "proximity_queen",
+      "name": "Proximity Queen",
+      "symbol": "V",
+      "components": [
+        {
+          "type": "rider",
+          "dirs": [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]
+        },
+        {
+          "type": "constraint_adjacent_enemy",
+          "include_start": true,
+          "include_intermediate": true,
+          "include_end": true
+        }
+      ]
+    },
+    {
       "id": "rook",
       "name": "Rook",
       "symbol": "R",

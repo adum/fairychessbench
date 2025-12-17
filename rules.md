@@ -53,6 +53,18 @@ A bouncer is like a rider, but it **reflects off board edges** instead of stoppi
   - Still stops when it hits a piece (can capture an enemy, but then stops).
   - Can revisit squares due to bouncing; move generation de-duplicates destinations.
 
+### `constraint_adjacent_enemy`
+
+Restricts a piece’s legal moves: the piece must be **adjacent (king-distance 1)** to at least one opposing piece at some point during its move path.
+
+- Parameters:
+  - `include_start` (default `true`): allow satisfying the constraint from the starting square
+  - `include_intermediate` (default `true`): allow satisfying the constraint from intermediate squares along the move
+  - `include_end` (default `true`): allow satisfying the constraint from the ending square
+- Notes:
+  - “Adjacent” means any orthogonal or diagonal neighbor square.
+  - Applies to move legality and attack generation (check).
+
 ## Engine-level rules (currently “global”)
 
 These are not per-piece components yet, but behaviors the engine assumes:

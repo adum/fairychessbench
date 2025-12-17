@@ -103,12 +103,20 @@ class PieceDef:
     riders: tuple[ComponentRider, ...]
     pawn: ComponentPawn | None
     bouncers: tuple["ComponentBouncer", ...]
+    constraints_adjacent_enemy: tuple["ComponentConstraintAdjacentEnemy", ...]
 
 
 @dataclass(frozen=True)
 class ComponentBouncer:
     dirs: tuple[tuple[int, int], ...]
     max_steps: int  # safeguard against infinite cycles
+
+
+@dataclass(frozen=True)
+class ComponentConstraintAdjacentEnemy:
+    include_start: bool
+    include_intermediate: bool
+    include_end: bool
 
 
 class PieceSet:
@@ -185,6 +193,7 @@ def load_pieces(path: str) -> PieceSet:
         riders: list[ComponentRider] = []
         pawn: ComponentPawn | None = None
         bouncers: list[ComponentBouncer] = []
+        constraints_adjacent_enemy: list[ComponentConstraintAdjacentEnemy] = []
         for c in comps:
             if not isinstance(c, dict) or "type" not in c:
                 raise ValueError(f"Invalid component for {sym}")
@@ -258,6 +267,17 @@ def load_pieces(path: str) -> PieceSet:
                 if not (1 <= max_steps <= 2048):
                     raise ValueError(f"bouncer.max invalid for {sym} (must be 1..2048)")
                 bouncers.append(ComponentBouncer(dirs=tuple(dirs), max_steps=max_steps))
+            elif ctype == "constraint_adjacent_enemy":
+                include_start = bool(c.get("include_start", True))
+                include_intermediate = bool(c.get("include_intermediate", True))
+                include_end = bool(c.get("include_end", True))
+                constraints_adjacent_enemy.append(
+                    ComponentConstraintAdjacentEnemy(
+                        include_start=include_start,
+                        include_intermediate=include_intermediate,
+                        include_end=include_end,
+                    )
+                )
             else:
                 raise ValueError(f"Unsupported component type: {ctype!r}")
         pieces.append(
@@ -270,6 +290,7 @@ def load_pieces(path: str) -> PieceSet:
                 riders=tuple(riders),
                 pawn=pawn,
                 bouncers=tuple(bouncers),
+                constraints_adjacent_enemy=tuple(constraints_adjacent_enemy),
             )
         )
     return PieceSet(pieces)
@@ -327,9 +348,55 @@ def _bouncer_squares(from_sq: int, df: int, dr: int, max_steps: int) -> Iterator
         steps += 1
 
 
+@lru_cache(maxsize=64)
+def _adjacent_squares(sq: int) -> tuple[int, ...]:
+    f0 = sq & 7
+    r0 = sq >> 3
+    out: list[int] = []
+    for df in (-1, 0, 1):
+        for dr in (-1, 0, 1):
+            if df == 0 and dr == 0:
+                continue
+            f = f0 + df
+            r = r0 + dr
+            if 0 <= f < 8 and 0 <= r < 8:
+                out.append((r << 3) | f)
+    return tuple(out)
+
+
 class Engine:
     def __init__(self, pieces: PieceSet | None = None):
         self.pieces = pieces or default_pieces()
+
+    def _has_adjacent_enemy(self, pos: Position, sq: int, us: Color) -> bool:
+        b = pos.board
+        for a in _adjacent_squares(sq):
+            p = b[a]
+            if p != EMPTY and piece_color(p) != us:
+                return True
+        return False
+
+    def _constraints_ok(self, pos: Position, us: Color, path: Sequence[int], pd: PieceDef) -> bool:
+        if not pd.constraints_adjacent_enemy:
+            return True
+        if not path:
+            return False
+        start = path[0]
+        end = path[-1]
+        for c in pd.constraints_adjacent_enemy:
+            ok = False
+            if c.include_start and self._has_adjacent_enemy(pos, start, us):
+                ok = True
+            if not ok and c.include_end and self._has_adjacent_enemy(pos, end, us):
+                ok = True
+            if not ok and c.include_intermediate and len(path) > 2:
+                for sq in path[1:-1]:
+                    if self._has_adjacent_enemy(pos, sq, us):
+                        ok = True
+                        break
+            if not ok:
+                return False
+        return True
 
     def parse_fen(self, fen: str) -> Position:
         parts = fen.strip().split()
@@ -391,22 +458,33 @@ class Engine:
                     f = f0 + df
                     r = r0 + dr
                     if 0 <= f < 8 and 0 <= r < 8 and ((r << 3) | f) == square:
-                        return True
+                        if self._constraints_ok(pos, by, (from_sq, square), pd):
+                            return True
             for comp in pd.riders:
                 for df, dr in comp.dirs:
+                    path: list[int] = [from_sq]
                     for to_sq in _ray_from(from_sq, df, dr, comp.max_steps):
+                        path.append(to_sq)
                         if to_sq == square:
-                            return True
+                            if self._constraints_ok(pos, by, path, pd):
+                                return True
                         if b[to_sq] != EMPTY:
                             break
+                    if len(path) > 1:
+                        path.pop()
             for comp in pd.bouncers:
                 for df0, dr0 in comp.dirs:
                     df, dr = df0, dr0
+                    path = [from_sq]
                     for to_sq, df, dr in _bouncer_squares(from_sq, df, dr, comp.max_steps):
+                        path.append(to_sq)
                         if to_sq == square:
-                            return True
+                            if self._constraints_ok(pos, by, path, pd):
+                                return True
                         if b[to_sq] != EMPTY:
                             break
+                    if len(path) > 1:
+                        path.pop()
             if pd.pawn is not None:
                 f0 = from_sq & 7
                 r0 = from_sq >> 3
@@ -415,7 +493,8 @@ class Engine:
                     f = f0 + df
                     r = r0 + dir
                     if 0 <= f < 8 and 0 <= r < 8 and ((r << 3) | f) == square:
-                        return True
+                        if self._constraints_ok(pos, by, (from_sq, square), pd):
+                            return True
         return False
 
     def in_check(self, pos: Position, color: Color) -> bool:
@@ -466,34 +545,45 @@ class Engine:
                         t = b[to_sq]
                         if t != EMPTY and piece_color(t) == us:
                             continue
-                        yield Move(from_sq, to_sq)
+                        if self._constraints_ok(pos, us, (from_sq, to_sq), pd):
+                            yield Move(from_sq, to_sq)
 
             for comp in pd.riders:
                 for df, dr in comp.dirs:
+                    path: list[int] = [from_sq]
                     for to_sq in _ray_from(from_sq, df, dr, comp.max_steps):
+                        path.append(to_sq)
                         if to_sq == enemy_royal_sq:
                             break
                         t = b[to_sq]
                         if t != EMPTY and piece_color(t) == us:
                             break
-                        yield Move(from_sq, to_sq)
+                        if self._constraints_ok(pos, us, path, pd):
+                            yield Move(from_sq, to_sq)
                         if t != EMPTY:
                             break
+                    if len(path) > 1:
+                        path.pop()
             for comp in pd.bouncers:
                 for df0, dr0 in comp.dirs:
                     df, dr = df0, dr0
                     yielded: set[int] = set()
+                    path = [from_sq]
                     for to_sq, df, dr in _bouncer_squares(from_sq, df, dr, comp.max_steps):
+                        path.append(to_sq)
                         if to_sq == enemy_royal_sq:
                             break
                         t = b[to_sq]
                         if t != EMPTY and piece_color(t) == us:
                             break
                         if to_sq not in yielded:
-                            yield Move(from_sq, to_sq)
+                            if self._constraints_ok(pos, us, path, pd):
+                                yield Move(from_sq, to_sq)
                             yielded.add(to_sq)
                         if t != EMPTY:
                             break
+                    if len(path) > 1:
+                        path.pop()
 
             if pd.pawn is not None:
                 f0 = from_sq & 7
@@ -510,13 +600,17 @@ class Engine:
                     if b[one] == EMPTY:
                         if (nr + 1) == promo_rank:
                             for sym in pd.pawn.promote_to:
-                                yield Move(from_sq, one, promo=ord(sym.lower()))
+                                move = Move(from_sq, one, promo=ord(sym.lower()))
+                                if self._constraints_ok(pos, us, (from_sq, one), pd):
+                                    yield move
                         else:
-                            yield Move(from_sq, one)
+                            if self._constraints_ok(pos, us, (from_sq, one), pd):
+                                yield Move(from_sq, one)
                         if r1 == start_rank:
                             two = ((r0 + 2 * dir) << 3) | f0
                             if b[two] == EMPTY:
-                                yield Move(from_sq, two)
+                                if self._constraints_ok(pos, us, (from_sq, one, two), pd):
+                                    yield Move(from_sq, two)
                     for df in (-1, 1):
                         nf = f0 + df
                         if nf < 0 or nf > 7:
@@ -529,9 +623,12 @@ class Engine:
                             continue
                         if (nr + 1) == promo_rank:
                             for sym in pd.pawn.promote_to:
-                                yield Move(from_sq, to_sq, promo=ord(sym.lower()))
+                                move = Move(from_sq, to_sq, promo=ord(sym.lower()))
+                                if self._constraints_ok(pos, us, (from_sq, to_sq), pd):
+                                    yield move
                         else:
-                            yield Move(from_sq, to_sq)
+                            if self._constraints_ok(pos, us, (from_sq, to_sq), pd):
+                                yield Move(from_sq, to_sq)
 
     def iter_legal_moves(self, pos: Position) -> Iterator[Move]:
         us = pos.turn
