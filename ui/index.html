@@ -1090,21 +1090,28 @@
         return true;
       }
 
-      function onSquareClick(e) {
-        clearError();
-        if (!state) return;
-        const sq = Number(e.currentTarget.dataset.sq);
-        if (!Number.isInteger(sq)) return;
+	      function onSquareClick(e) {
+	        clearError();
+	        if (!state) return;
+	        const sq = Number(e.currentTarget.dataset.sq);
+	        if (!Number.isInteger(sq)) return;
 
-        const over = gameOverStatus(state);
-        if (over) return;
+	        const over = gameOverStatus(state);
+	        if (over) return;
 
-        if (selectedSq != null) {
-          if (tryMoveTo(sq)) {
-            maybeComputerMove();
-            return;
-          }
-        }
+	        if (selectedSq != null && sq === selectedSq) {
+	          clearSelection();
+	          refreshLegal();
+	          renderBoard();
+	          return;
+	        }
+
+	        if (selectedSq != null) {
+	          if (tryMoveTo(sq)) {
+	            maybeComputerMove();
+	            return;
+	          }
+	        }
         clearSelection();
         refreshLegal();
         selectSquare(sq);
