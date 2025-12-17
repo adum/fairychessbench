@@ -11,6 +11,7 @@ Piece types are defined in `pieces.json` and interpreted by `fairy_engine.py`. Y
 ## Usage
 
 ```bash
+python3 generate_mate_in_n.py --mate-in 2
 python3 generate_mate_in_n.py --mate-in 2 --count 5
 python3 generate_mate_in_n.py --mate-in 3 --count 10 --seed 123
 python3 generate_mate_in_n.py --endgame kqk --mate-in 3 --count 10

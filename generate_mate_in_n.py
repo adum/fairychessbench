@@ -542,7 +542,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     )
     p.add_argument("--endgame", choices=["random", "kqk", "krk"], default="random")
     p.add_argument("--mate-in", type=int, required=True, help="Mate in N moves (White to move).")
-    p.add_argument("--count", type=int, default=10, help="Number of problems to output.")
+    p.add_argument("--count", type=int, default=1, help="Number of problems to output.")
     p.add_argument("--seed", type=int, default=None, help="Random seed for sampling.")
     p.add_argument("--cache-dir", default=".cache/mate_in_n", help="Cache directory for tablebases.")
     p.add_argument("--no-cache", action="store_true", help="Do not read/write tablebase cache.")
