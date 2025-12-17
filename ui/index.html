@@ -441,6 +441,12 @@
 	            ],
 	          },
 	          { id: "camel", name: "Camel", symbol: "C", components: [{ type: "leaper", deltas: [[1, 3], [3, 1], [-1, 3], [-3, 1], [1, -3], [3, -1], [-1, -3], [-3, -1]] }] },
+	          {
+	            id: "bouncer_bishop",
+	            name: "Bouncer Bishop",
+	            symbol: "S",
+	            components: [{ type: "bouncer", dirs: [[1, 1], [1, -1], [-1, 1], [-1, -1]], max: 256 }],
+	          },
 	        ],
 	      };
 
@@ -725,6 +731,37 @@
 	                if (f < 0 || f > 7 || r < 0 || r > 7) continue;
 	                if (((r << 3) | f) === square) return true;
 	              }
+	            } else if (comp.type === "bouncer") {
+	              const max = Number.isFinite(comp.max) ? comp.max : 256;
+	              for (const dir of comp.dirs || []) {
+	                let df = dir[0];
+	                let dr = dir[1];
+	                let f = f0;
+	                let r = r0;
+	                const seen = new Set();
+	                let steps = 0;
+	                while (steps < max) {
+	                  const key = `${f},${r},${df},${dr}`;
+	                  if (seen.has(key)) break;
+	                  seen.add(key);
+	                  let nf = f + df;
+	                  let nr = r + dr;
+	                  if (nf < 0 || nf > 7) {
+	                    df = -df;
+	                    nf = f + df;
+	                  }
+	                  if (nr < 0 || nr > 7) {
+	                    dr = -dr;
+	                    nr = r + dr;
+	                  }
+	                  const sq = (nr << 3) | nf;
+	                  if (sq === square) return true;
+	                  if (b[sq]) break;
+	                  f = nf;
+	                  r = nr;
+	                  steps += 1;
+	                }
+	              }
 	            }
 	          }
 	        }
@@ -837,6 +874,44 @@
 	                  } else {
 	                    moves.push({ from, to });
 	                  }
+	                }
+	              }
+	            } else if (comp.type === "bouncer") {
+	              const max = Number.isFinite(comp.max) ? comp.max : 256;
+	              for (const dir of comp.dirs || []) {
+	                let df = dir[0];
+	                let dr = dir[1];
+	                let f = f0;
+	                let r = r0;
+	                const seen = new Set();
+	                const yielded = new Set();
+	                let steps = 0;
+	                while (steps < max) {
+	                  const key = `${f},${r},${df},${dr}`;
+	                  if (seen.has(key)) break;
+	                  seen.add(key);
+	                  let nf = f + df;
+	                  let nr = r + dr;
+	                  if (nf < 0 || nf > 7) {
+	                    df = -df;
+	                    nf = f + df;
+	                  }
+	                  if (nr < 0 || nr > 7) {
+	                    dr = -dr;
+	                    nr = r + dr;
+	                  }
+	                  const to = (nr << 3) | nf;
+	                  const t = b[to];
+	                  if (t && pieceColor(t) === us) break;
+	                  if (t === enemyRoyal) break;
+	                  if (!yielded.has(to)) {
+	                    moves.push({ from, to });
+	                    yielded.add(to);
+	                  }
+	                  if (t) break;
+	                  f = nf;
+	                  r = nr;
+	                  steps += 1;
 	                }
 	              }
 	            }

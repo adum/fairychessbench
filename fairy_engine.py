@@ -102,6 +102,13 @@ class PieceDef:
     leapers: tuple[ComponentLeaper, ...]
     riders: tuple[ComponentRider, ...]
     pawn: ComponentPawn | None
+    bouncers: tuple["ComponentBouncer", ...]
+
+
+@dataclass(frozen=True)
+class ComponentBouncer:
+    dirs: tuple[tuple[int, int], ...]
+    max_steps: int  # safeguard against infinite cycles
 
 
 class PieceSet:
@@ -177,6 +184,7 @@ def load_pieces(path: str) -> PieceSet:
         leapers: list[ComponentLeaper] = []
         riders: list[ComponentRider] = []
         pawn: ComponentPawn | None = None
+        bouncers: list[ComponentBouncer] = []
         for c in comps:
             if not isinstance(c, dict) or "type" not in c:
                 raise ValueError(f"Invalid component for {sym}")
@@ -232,6 +240,24 @@ def load_pieces(path: str) -> PieceSet:
                     double_from_rank_black=db,
                     promote_to=tuple(promote_to),
                 )
+            elif ctype == "bouncer":
+                dirs_raw = c.get("dirs")
+                if not isinstance(dirs_raw, list) or not dirs_raw:
+                    raise ValueError(f"bouncer.dirs invalid for {sym}")
+                dirs: list[tuple[int, int]] = []
+                for d in dirs_raw:
+                    if (
+                        not isinstance(d, list)
+                        or len(d) != 2
+                        or not isinstance(d[0], int)
+                        or not isinstance(d[1], int)
+                    ):
+                        raise ValueError(f"bouncer.dirs invalid for {sym}")
+                    dirs.append((d[0], d[1]))
+                max_steps = int(c.get("max", 256))
+                if not (1 <= max_steps <= 2048):
+                    raise ValueError(f"bouncer.max invalid for {sym} (must be 1..2048)")
+                bouncers.append(ComponentBouncer(dirs=tuple(dirs), max_steps=max_steps))
             else:
                 raise ValueError(f"Unsupported component type: {ctype!r}")
         pieces.append(
@@ -243,6 +269,7 @@ def load_pieces(path: str) -> PieceSet:
                 leapers=tuple(leapers),
                 riders=tuple(riders),
                 pawn=pawn,
+                bouncers=tuple(bouncers),
             )
         )
     return PieceSet(pieces)
@@ -268,6 +295,35 @@ def _ray_from(sq: int, df: int, dr: int, max_steps: int) -> Iterator[int]:
         yield (r << 3) | f
         f += df
         r += dr
+        steps += 1
+
+
+def _bounce_step(f: int, r: int, df: int, dr: int) -> tuple[int, int, int, int]:
+    nf = f + df
+    nr = r + dr
+    if nf < 0 or nf > 7:
+        df = -df
+        nf = f + df
+    if nr < 0 or nr > 7:
+        dr = -dr
+        nr = r + dr
+    return nf, nr, df, dr
+
+
+def _bouncer_squares(from_sq: int, df: int, dr: int, max_steps: int) -> Iterator[tuple[int, int, int]]:
+    f = from_sq & 7
+    r = from_sq >> 3
+    steps = 0
+    seen: set[tuple[int, int, int, int]] = set()
+    while steps < max_steps:
+        state = (f, r, df, dr)
+        if state in seen:
+            return
+        seen.add(state)
+        nf, nr, df, dr = _bounce_step(f, r, df, dr)
+        to_sq = (nr << 3) | nf
+        yield to_sq, df, dr
+        f, r = nf, nr
         steps += 1
 
 
@@ -343,6 +399,14 @@ class Engine:
                             return True
                         if b[to_sq] != EMPTY:
                             break
+            for comp in pd.bouncers:
+                for df0, dr0 in comp.dirs:
+                    df, dr = df0, dr0
+                    for to_sq, df, dr in _bouncer_squares(from_sq, df, dr, comp.max_steps):
+                        if to_sq == square:
+                            return True
+                        if b[to_sq] != EMPTY:
+                            break
             if pd.pawn is not None:
                 f0 = from_sq & 7
                 r0 = from_sq >> 3
@@ -413,6 +477,21 @@ class Engine:
                         if t != EMPTY and piece_color(t) == us:
                             break
                         yield Move(from_sq, to_sq)
+                        if t != EMPTY:
+                            break
+            for comp in pd.bouncers:
+                for df0, dr0 in comp.dirs:
+                    df, dr = df0, dr0
+                    yielded: set[int] = set()
+                    for to_sq, df, dr in _bouncer_squares(from_sq, df, dr, comp.max_steps):
+                        if to_sq == enemy_royal_sq:
+                            break
+                        t = b[to_sq]
+                        if t != EMPTY and piece_color(t) == us:
+                            break
+                        if to_sq not in yielded:
+                            yield Move(from_sq, to_sq)
+                            yielded.add(to_sq)
                         if t != EMPTY:
                             break
 

@@ -42,6 +42,17 @@ A pawn has special forward and capture rules, plus a configurable double-step an
   - `double_from_rank_black`: 1-based rank where black can double-step (default `7`)
   - `promote_to`: list of uppercase symbols (must exist in `pieces.json`)
 
+### `bouncer`
+
+A bouncer is like a rider, but it **reflects off board edges** instead of stopping at the edge.
+
+- Parameters:
+  - `dirs`: list of `[df, dr]` direction vectors
+  - `max` (optional): max steps to prevent infinite cycles (default `256`)
+- Notes:
+  - Still stops when it hits a piece (can capture an enemy, but then stops).
+  - Can revisit squares due to bouncing; move generation de-duplicates destinations.
+
 ## Engine-level rules (currently “global”)
 
 These are not per-piece components yet, but behaviors the engine assumes:
@@ -108,4 +119,3 @@ As we add rule types, prefer:
   - **capture generation** (what it can take)
   - **post-move effects** (transformations, explosions, drops, etc.)
 - Versioned `pieces.json` schema changes (`"version": 1`, `2`, …).
-

@@ -432,6 +432,7 @@
             ],
           },
           { id: "camel", name: "Camel", symbol: "C", components: [{ type: "leaper", deltas: [[1, 3], [3, 1], [-1, 3], [-3, 1], [1, -3], [3, -1], [-1, -3], [-3, -1]] }] },
+          { id: "bouncer_bishop", name: "Bouncer Bishop", symbol: "S", components: [{ type: "bouncer", dirs: [[1, 1], [1, -1], [-1, 1], [-1, -1]], max: 256 }] },
         ],
       };
 
@@ -558,6 +559,38 @@
 
             // Promotion is textual below; diagram doesn't attempt to show choices.
             void promoRank;
+          } else if (comp.type === "bouncer") {
+            const max = Number.isFinite(comp.max) ? comp.max : 256;
+            for (const dir of comp.dirs || []) {
+              let df = dir[0];
+              let dr = dir[1];
+              let f = f0;
+              let r = r0;
+              const seen = new Set();
+              let steps = 0;
+              while (steps < max) {
+                const key = `${f},${r},${df},${dr}`;
+                if (seen.has(key)) break;
+                seen.add(key);
+                let nf = f + df;
+                let nr = r + dr;
+                if (nf < 0 || nf > 7) {
+                  df = -df;
+                  nf = f + df;
+                }
+                if (nr < 0 || nr > 7) {
+                  dr = -dr;
+                  nr = r + dr;
+                }
+                if (!onBoard(nf, nr)) break;
+                const sq = (nr << 3) | nf;
+                moves.push(sq);
+                attacks.push(sq);
+                f = nf;
+                r = nr;
+                steps += 1;
+              }
+            }
           }
         }
 
@@ -573,6 +606,7 @@
         if (!comp || typeof comp.type !== "string") return "Invalid component";
         if (comp.type === "leaper") return `leaper deltas=${JSON.stringify(comp.deltas ?? [])}`;
         if (comp.type === "rider") return `rider dirs=${JSON.stringify(comp.dirs ?? [])} max=${comp.max ?? 7}`;
+        if (comp.type === "bouncer") return `bouncer dirs=${JSON.stringify(comp.dirs ?? [])} max=${comp.max ?? 256}`;
         if (comp.type === "pawn") {
           const promos = (comp.promote_to || []).join("");
           return `pawn startRanks w=${comp.double_from_rank_white ?? 2} b=${comp.double_from_rank_black ?? 7} promoteTo=${promos || "(none)"}`;

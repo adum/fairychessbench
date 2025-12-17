@@ -101,6 +101,33 @@ class TestRiderBlocking(unittest.TestCase):
         self.assertNotIn("d4d8", moves)
 
 
+class TestBouncer(unittest.TestCase):
+    def test_bouncer_bishop_bounces_off_edge(self) -> None:
+        engine = fe.Engine(fe.default_pieces())
+        # Bouncer bishop on g2 can reach squares that a normal bishop cannot, via edge bounces.
+        pos = engine.parse_fen(fen_from_map({"e1": "K", "e8": "k", "g2": "S"}, "w"))
+        moves = uci_set(engine, pos)
+        # This requires a bounce: g2->h3->(bounce)->g4
+        self.assertIn("g2g4", moves)
+        self.assertIn("g2h3", moves)
+
+    def test_bouncer_bishop_respects_blockers(self) -> None:
+        engine = fe.Engine(fe.default_pieces())
+        # Put a blocker on h3: then g2->h3 is blocked, and the ray should stop.
+        pos = engine.parse_fen(fen_from_map({"e1": "K", "e8": "k", "g2": "S", "h3": "N"}, "w"))
+        moves = uci_set(engine, pos)
+        self.assertNotIn("g2h3", moves)
+        # It can still go in other directions.
+        self.assertIn("g2f1", moves)
+
+    def test_bouncer_bishop_can_capture_and_stops(self) -> None:
+        engine = fe.Engine(fe.default_pieces())
+        # Enemy on h3 is capturable; after capture, it stops (does not go beyond).
+        pos = engine.parse_fen(fen_from_map({"e1": "K", "e8": "k", "g2": "S", "h3": "n"}, "w"))
+        moves = uci_set(engine, pos)
+        self.assertIn("g2h3", moves)
+
+
 class TestLeapers(unittest.TestCase):
     def test_knight_moves_and_captures(self) -> None:
         engine = fe.Engine(fe.default_pieces())
