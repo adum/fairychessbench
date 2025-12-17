@@ -65,6 +65,27 @@ Restricts a piece’s legal moves: the piece must be **adjacent (king-distance 1
   - “Adjacent” means any orthogonal or diagonal neighbor square.
   - Applies to move legality and attack generation (check).
 
+### `allow_friendly_capture`
+
+Allows the piece to **capture a piece of the same color** (i.e. move onto an occupied friendly square and remove the occupant).
+
+- Parameters:
+  - `enabled` (optional, default `true`)
+- Notes:
+  - Friendly capture of a **royal** piece is still disallowed.
+
+### `on_friendly_capture_explode_adjacent`
+
+Adds a **post-move effect**: when the piece captures a friendly piece, it explodes and removes pieces near the captured square.
+
+- Parameters:
+  - `radius` (default `1`): how far the explosion reaches
+  - `include_diagonal` (default `true`): whether diagonals count (king-distance / Chebyshev ball)
+- Behavior:
+  - Trigger: only on **friendly captures** by that piece.
+  - Removes: all pieces (either color) on squares within the radius of the capture square, excluding the capture square itself.
+  - Royals: the current engine does **not** remove royals via explosion (it assumes royals cannot be captured).
+
 ## Engine-level rules (currently “global”)
 
 These are not per-piece components yet, but behaviors the engine assumes:
@@ -87,7 +108,7 @@ These are not per-piece components yet, but behaviors the engine assumes:
 
 - `move_without_capture` / `capture_without_move`: separate move-set and capture-set.
 - `must_capture` (global or per-piece): mandatory capture (checkers-like).
-- `friendly_capture` / “push”: capturing own piece causes push/merge instead of illegal.
+- `friendly_capture` / “push”: capturing own piece causes push/merge instead of illegal (note: `allow_friendly_capture` exists today, but without push/merge mechanics).
 - `ranged_capture`: capture at distance without moving (cannon-like).
 
 ### State & conditional moves

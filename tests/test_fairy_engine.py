@@ -128,6 +128,43 @@ class TestBouncer(unittest.TestCase):
         self.assertIn("g2h3", moves)
 
 
+class TestBombRook(unittest.TestCase):
+    def test_bomb_rook_can_capture_friendly(self) -> None:
+        engine = fe.Engine(fe.default_pieces())
+        pos = engine.parse_fen(fen_from_map({"a1": "K", "h8": "k", "d4": "X", "d6": "P"}, "w"))
+        moves = uci_set(engine, pos)
+        self.assertIn("d4d6", moves)
+
+    def test_bomb_rook_friendly_capture_explodes_adjacent_but_not_royals(self) -> None:
+        engine = fe.Engine(fe.default_pieces())
+        pos = engine.parse_fen(
+            fen_from_map(
+                {
+                    "a1": "K",
+                    "e7": "k",
+                    "d4": "X",
+                    "d6": "P",  # friendly piece to capture (triggers explosion)
+                    "c5": "p",
+                    "c6": "P",
+                    "c7": "n",
+                    "d7": "p",
+                    "e5": "p",
+                    "e6": "N",
+                },
+                "w",
+            )
+        )
+        move = fe.Move(fe.parse_sq("d4"), fe.parse_sq("d6"))
+        nxt = engine.apply_move(pos, move)
+
+        self.assertEqual(nxt.board[fe.parse_sq("d6")], ord("X"))  # capturer remains
+        self.assertEqual(nxt.board[fe.parse_sq("e7")], ord("k"))  # royals are not removed
+
+        for sq in ["c5", "c6", "c7", "d7", "e5", "e6"]:
+            with self.subTest(square=sq):
+                self.assertEqual(nxt.board[fe.parse_sq(sq)], fe.EMPTY)
+
+
 class TestLeapers(unittest.TestCase):
     def test_knight_moves_and_captures(self) -> None:
         engine = fe.Engine(fe.default_pieces())

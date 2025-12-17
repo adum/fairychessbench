@@ -3,7 +3,7 @@
   "notes": [
     "Piece symbols are single letters; uppercase is White, lowercase is Black.",
     "Components compose together to define how a piece moves/attacks.",
-    "Supported component types: leaper, rider, pawn."
+    "Supported component types: leaper, rider, pawn, bouncer, constraint_adjacent_enemy, allow_friendly_capture, on_friendly_capture_explode_adjacent."
   ],
   "pieces": [
     {
@@ -116,6 +116,16 @@
           "dirs": [[1, 1], [1, -1], [-1, 1], [-1, -1]],
           "max": 256
         }
+      ]
+    },
+    {
+      "id": "friendly_bomb_rook",
+      "name": "Bomb Rook",
+      "symbol": "X",
+      "components": [
+        { "type": "rider", "dirs": [[1, 0], [-1, 0], [0, 1], [0, -1]] },
+        { "type": "allow_friendly_capture" },
+        { "type": "on_friendly_capture_explode_adjacent", "radius": 1, "include_diagonal": true }
       ]
     }
   ]

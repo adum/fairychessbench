@@ -456,6 +456,16 @@
 	            symbol: "S",
 	            components: [{ type: "bouncer", dirs: [[1, 1], [1, -1], [-1, 1], [-1, -1]], max: 256 }],
 	          },
+	          {
+	            id: "friendly_bomb_rook",
+	            name: "Bomb Rook",
+	            symbol: "X",
+	            components: [
+	              { type: "rider", dirs: [[1, 0], [-1, 0], [0, 1], [0, -1]] },
+	              { type: "allow_friendly_capture" },
+	              { type: "on_friendly_capture_explode_adjacent", radius: 1, include_diagonal: true },
+	            ],
+	          },
 	        ],
 	      };
 
@@ -709,6 +719,45 @@
 	        return { movers, constraints };
 	      }
 
+	      function pieceMeta(def) {
+	        let allowFriendlyCapture = false;
+	        let explodeOnFriendlyCapture = null;
+	        for (const c of def.components || []) {
+	          if (!c || typeof c.type !== "string") continue;
+	          if (c.type === "allow_friendly_capture") {
+	            allowFriendlyCapture = c.enabled !== false;
+	          } else if (c.type === "on_friendly_capture_explode_adjacent") {
+	            const radius = Number.isFinite(c.radius) ? c.radius : 1;
+	            explodeOnFriendlyCapture = {
+	              radius: Math.max(1, Math.min(7, Math.trunc(radius))),
+	              includeDiagonal: c.include_diagonal !== false,
+	            };
+	          }
+	        }
+	        return { allowFriendlyCapture, explodeOnFriendlyCapture };
+	      }
+
+	      function squaresWithin(sq, radius, includeDiagonal) {
+	        const out = [];
+	        const f0 = sq & 7;
+	        const r0 = sq >> 3;
+	        for (let df = -radius; df <= radius; df++) {
+	          for (let dr = -radius; dr <= radius; dr++) {
+	            if (df === 0 && dr === 0) continue;
+	            if (includeDiagonal) {
+	              if (Math.max(Math.abs(df), Math.abs(dr)) > radius) continue;
+	            } else {
+	              if (Math.abs(df) + Math.abs(dr) > radius) continue;
+	            }
+	            const f = f0 + df;
+	            const r = r0 + dr;
+	            if (f < 0 || f > 7 || r < 0 || r > 7) continue;
+	            out.push((r << 3) | f);
+	          }
+	        }
+	        return out;
+	      }
+
 	      function hasAdjacentEnemyAt(s, sq, usColor) {
 	        const b = s.board;
 	        const f0 = sq & 7;
@@ -849,9 +898,27 @@
         const ns = cloneState(s);
         const { from, to, promo } = move;
         const p = ns.board[from];
+        const captured = ns.board[to];
         ns.board[from] = null;
         const moving = promo ? promo : p;
         ns.board[to] = moving;
+
+	        const moverDef = pieceDefFor(p);
+	        if (captured && moverDef) {
+	          const meta = pieceMeta(moverDef);
+	          if (meta.explodeOnFriendlyCapture && pieceColor(captured) === pieceColor(p)) {
+	            const ourRoyalW = royalSymbol("w");
+	            const ourRoyalB = royalSymbol("b");
+	            const squares = squaresWithin(to, meta.explodeOnFriendlyCapture.radius, meta.explodeOnFriendlyCapture.includeDiagonal);
+	            for (const sq of squares) {
+	              const q = ns.board[sq];
+	              if (!q) continue;
+	              if (q === ourRoyalW || q === ourRoyalB) continue;
+	              ns.board[sq] = null;
+	            }
+	          }
+	        }
+
         ns.turn = ns.turn === "w" ? "b" : "w";
         ns.halfmove = (ns.halfmove ?? 0) + 1;
         if (ns.turn === "w") ns.fullmove = (ns.fullmove ?? 1) + 1;
@@ -863,6 +930,7 @@
 	        const us = s.turn;
 	        const b = s.board;
 	        const enemyRoyal = royalSymbol(us === "w" ? "b" : "w");
+	        const ourRoyal = royalSymbol(us);
 
 	        for (let from = 0; from < 64; from++) {
 	          const p = b[from];
@@ -871,6 +939,7 @@
 	          const def = pieceDefFor(p);
 	          if (!def) continue;
 	          const { movers, constraints } = splitComponents(def);
+	          const meta = pieceMeta(def);
 
 	          const f0 = from & 7;
 	          const r0 = from >> 3;
@@ -883,7 +952,10 @@
 	                if (f < 0 || f > 7 || r < 0 || r > 7) continue;
 	                const to = (r << 3) | f;
 	                const t = b[to];
-	                if (t && pieceColor(t) === us) continue;
+	                if (t && pieceColor(t) === us) {
+	                  if (!meta.allowFriendlyCapture) continue;
+	                  if (t === ourRoyal) continue;
+	                }
 	                if (t === enemyRoyal) continue;
 	                if (constraintsOk(constraints, s, us, [from, to])) moves.push({ from, to });
 	              }
@@ -897,7 +969,13 @@
 	                while (f >= 0 && f < 8 && r >= 0 && r < 8 && steps < max) {
 	                  const to = (r << 3) | f;
 	                  const t = b[to];
-	                  if (t && pieceColor(t) === us) break;
+	                  if (t && pieceColor(t) === us) {
+	                    if (meta.allowFriendlyCapture && t !== ourRoyal) {
+	                      path.push(to);
+	                      if (constraintsOk(constraints, s, us, path)) moves.push({ from, to });
+	                    }
+	                    break;
+	                  }
 	                  if (t === enemyRoyal) break;
 	                  path.push(to);
 	                  if (constraintsOk(constraints, s, us, path)) moves.push({ from, to });
@@ -936,7 +1014,10 @@
 	                  const to = (nr << 3) | nf;
 	                  const t = b[to];
 	                  if (!t) continue;
-	                  if (pieceColor(t) === us) continue;
+	                  if (pieceColor(t) === us) {
+	                    if (!meta.allowFriendlyCapture) continue;
+	                    if (t === ourRoyal) continue;
+	                  }
 	                  if (t === enemyRoyal) continue;
 	                  if (nr + 1 === promoRank) {
 	                    const opts = comp.promote_to || ["Q"];
@@ -976,7 +1057,16 @@
 	                  }
 	                  const to = (nr << 3) | nf;
 	                  const t = b[to];
-	                  if (t && pieceColor(t) === us) break;
+	                  if (t && pieceColor(t) === us) {
+	                    if (meta.allowFriendlyCapture && t !== ourRoyal) {
+	                      path.push(to);
+	                      if (!yielded.has(to)) {
+	                        if (constraintsOk(constraints, s, us, path)) moves.push({ from, to });
+	                        yielded.add(to);
+	                      }
+	                    }
+	                    break;
+	                  }
 	                  if (t === enemyRoyal) break;
 	                  path.push(to);
 	                  if (!yielded.has(to)) {

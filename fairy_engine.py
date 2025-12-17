@@ -94,11 +94,19 @@ class ComponentPawn:
 
 
 @dataclass(frozen=True)
+class ComponentOnFriendlyCaptureExplodeAdjacent:
+    radius: int
+    include_diagonal: bool
+
+
+@dataclass(frozen=True)
 class PieceDef:
     id: str
     name: str
     symbol_upper: int  # ord('Q')
     royal: bool
+    allow_friendly_capture: bool
+    on_friendly_capture_explode_adjacent: ComponentOnFriendlyCaptureExplodeAdjacent | None
     leapers: tuple[ComponentLeaper, ...]
     riders: tuple[ComponentRider, ...]
     pawn: ComponentPawn | None
@@ -194,6 +202,8 @@ def load_pieces(path: str) -> PieceSet:
         pawn: ComponentPawn | None = None
         bouncers: list[ComponentBouncer] = []
         constraints_adjacent_enemy: list[ComponentConstraintAdjacentEnemy] = []
+        allow_friendly_capture = False
+        on_friendly_capture_explode_adjacent: ComponentOnFriendlyCaptureExplodeAdjacent | None = None
         for c in comps:
             if not isinstance(c, dict) or "type" not in c:
                 raise ValueError(f"Invalid component for {sym}")
@@ -278,6 +288,19 @@ def load_pieces(path: str) -> PieceSet:
                         include_end=include_end,
                     )
                 )
+            elif ctype == "allow_friendly_capture":
+                allow_friendly_capture = bool(c.get("enabled", True))
+            elif ctype == "on_friendly_capture_explode_adjacent":
+                if on_friendly_capture_explode_adjacent is not None:
+                    raise ValueError(f"Multiple on_friendly_capture_explode_adjacent components for {sym}")
+                radius = int(c.get("radius", 1))
+                if not (1 <= radius <= 7):
+                    raise ValueError(f"on_friendly_capture_explode_adjacent.radius invalid for {sym} (must be 1..7)")
+                include_diagonal = bool(c.get("include_diagonal", True))
+                on_friendly_capture_explode_adjacent = ComponentOnFriendlyCaptureExplodeAdjacent(
+                    radius=radius,
+                    include_diagonal=include_diagonal,
+                )
             else:
                 raise ValueError(f"Unsupported component type: {ctype!r}")
         pieces.append(
@@ -286,6 +309,8 @@ def load_pieces(path: str) -> PieceSet:
                 name=name,
                 symbol_upper=ord(sym),
                 royal=royal,
+                allow_friendly_capture=allow_friendly_capture,
+                on_friendly_capture_explode_adjacent=on_friendly_capture_explode_adjacent,
                 leapers=tuple(leapers),
                 riders=tuple(riders),
                 pawn=pawn,
@@ -357,6 +382,28 @@ def _adjacent_squares(sq: int) -> tuple[int, ...]:
         for dr in (-1, 0, 1):
             if df == 0 and dr == 0:
                 continue
+            f = f0 + df
+            r = r0 + dr
+            if 0 <= f < 8 and 0 <= r < 8:
+                out.append((r << 3) | f)
+    return tuple(out)
+
+
+@lru_cache(maxsize=4096)
+def _squares_within(sq: int, radius: int, include_diagonal: bool) -> tuple[int, ...]:
+    f0 = sq & 7
+    r0 = sq >> 3
+    out: list[int] = []
+    for df in range(-radius, radius + 1):
+        for dr in range(-radius, radius + 1):
+            if df == 0 and dr == 0:
+                continue
+            if include_diagonal:
+                if max(abs(df), abs(dr)) > radius:
+                    continue
+            else:
+                if abs(df) + abs(dr) > radius:
+                    continue
             f = f0 + df
             r = r0 + dr
             if 0 <= f < 8 and 0 <= r < 8:
@@ -505,11 +552,29 @@ class Engine:
     def apply_move(self, pos: Position, m: Move) -> Position:
         b = bytearray(pos.board)
         moving = b[m.from_sq]
+        captured = b[m.to_sq]
+        moving_color = piece_color(moving)
         b[m.from_sq] = EMPTY
         placed = moving
         if m.promo:
-            placed = upper(m.promo) if piece_color(moving) == WHITE else lower(m.promo)
+            placed = upper(m.promo) if moving_color == WHITE else lower(m.promo)
         b[m.to_sq] = placed
+
+        pd = self.pieces.piece_def(moving)
+        if (
+            captured != EMPTY
+            and moving_color is not None
+            and piece_color(captured) == moving_color
+            and pd.on_friendly_capture_explode_adjacent is not None
+        ):
+            cfg = pd.on_friendly_capture_explode_adjacent
+            for sq in _squares_within(m.to_sq, cfg.radius, cfg.include_diagonal):
+                p = b[sq]
+                if p == EMPTY:
+                    continue
+                if self.pieces.is_royal(p):
+                    continue
+                b[sq] = EMPTY
 
         wr = pos.white_royal
         br = pos.black_royal
@@ -544,7 +609,10 @@ class Engine:
                             continue
                         t = b[to_sq]
                         if t != EMPTY and piece_color(t) == us:
-                            continue
+                            if not pd.allow_friendly_capture:
+                                continue
+                            if self.pieces.is_royal(t):
+                                continue
                         if self._constraints_ok(pos, us, (from_sq, to_sq), pd):
                             yield Move(from_sq, to_sq)
 
@@ -557,6 +625,9 @@ class Engine:
                             break
                         t = b[to_sq]
                         if t != EMPTY and piece_color(t) == us:
+                            if pd.allow_friendly_capture and not self.pieces.is_royal(t):
+                                if self._constraints_ok(pos, us, path, pd):
+                                    yield Move(from_sq, to_sq)
                             break
                         if self._constraints_ok(pos, us, path, pd):
                             yield Move(from_sq, to_sq)
@@ -575,6 +646,11 @@ class Engine:
                             break
                         t = b[to_sq]
                         if t != EMPTY and piece_color(t) == us:
+                            if pd.allow_friendly_capture and not self.pieces.is_royal(t):
+                                if to_sq not in yielded:
+                                    if self._constraints_ok(pos, us, path, pd):
+                                        yield Move(from_sq, to_sq)
+                                    yielded.add(to_sq)
                             break
                         if to_sq not in yielded:
                             if self._constraints_ok(pos, us, path, pd):
@@ -619,8 +695,13 @@ class Engine:
                         if to_sq == enemy_royal_sq:
                             continue
                         t = b[to_sq]
-                        if t == EMPTY or piece_color(t) == us:
+                        if t == EMPTY:
                             continue
+                        if piece_color(t) == us:
+                            if not pd.allow_friendly_capture:
+                                continue
+                            if self.pieces.is_royal(t):
+                                continue
                         if (nr + 1) == promo_rank:
                             for sym in pd.pawn.promote_to:
                                 move = Move(from_sq, to_sq, promo=ord(sym.lower()))
