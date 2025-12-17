@@ -258,18 +258,17 @@ def default_pieces() -> PieceSet:
     return load_pieces(default_pieces_path())
 
 
-def _rays_from(sq: int, dirs: Sequence[tuple[int, int]], max_steps: int) -> Iterator[int]:
+def _ray_from(sq: int, df: int, dr: int, max_steps: int) -> Iterator[int]:
     f0 = sq & 7
     r0 = sq >> 3
-    for df, dr in dirs:
-        f = f0 + df
-        r = r0 + dr
-        steps = 0
-        while 0 <= f < 8 and 0 <= r < 8 and steps < max_steps:
-            yield (r << 3) | f
-            f += df
-            r += dr
-            steps += 1
+    f = f0 + df
+    r = r0 + dr
+    steps = 0
+    while 0 <= f < 8 and 0 <= r < 8 and steps < max_steps:
+        yield (r << 3) | f
+        f += df
+        r += dr
+        steps += 1
 
 
 class Engine:
@@ -338,11 +337,12 @@ class Engine:
                     if 0 <= f < 8 and 0 <= r < 8 and ((r << 3) | f) == square:
                         return True
             for comp in pd.riders:
-                for to_sq in _rays_from(from_sq, comp.dirs, comp.max_steps):
-                    if to_sq == square:
-                        return True
-                    if b[to_sq] != EMPTY:
-                        break
+                for df, dr in comp.dirs:
+                    for to_sq in _ray_from(from_sq, df, dr, comp.max_steps):
+                        if to_sq == square:
+                            return True
+                        if b[to_sq] != EMPTY:
+                            break
             if pd.pawn is not None:
                 f0 = from_sq & 7
                 r0 = from_sq >> 3
@@ -405,15 +405,16 @@ class Engine:
                         yield Move(from_sq, to_sq)
 
             for comp in pd.riders:
-                for to_sq in _rays_from(from_sq, comp.dirs, comp.max_steps):
-                    if to_sq == enemy_royal_sq:
-                        break
-                    t = b[to_sq]
-                    if t != EMPTY and piece_color(t) == us:
-                        break
-                    yield Move(from_sq, to_sq)
-                    if t != EMPTY:
-                        break
+                for df, dr in comp.dirs:
+                    for to_sq in _ray_from(from_sq, df, dr, comp.max_steps):
+                        if to_sq == enemy_royal_sq:
+                            break
+                        t = b[to_sq]
+                        if t != EMPTY and piece_color(t) == us:
+                            break
+                        yield Move(from_sq, to_sq)
+                        if t != EMPTY:
+                            break
 
             if pd.pawn is not None:
                 f0 = from_sq & 7
