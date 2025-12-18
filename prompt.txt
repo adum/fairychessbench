@@ -1,0 +1,8 @@
+Your job is to solve a mating chess problem. However, this isn't normal chess. There are special pieces with special moves and abilities. All this will be explained in as much detail as is necessary to solve the problem.
+
+Give your answer in UCI format, such as 'e3f4'. It is only necessary to give the first move. If no solution is possible, state this. 
+
+Standard chess pieces have all the same standard rules, with the exceptions:
+- No under promotion
+- No castling
+- No en passant
