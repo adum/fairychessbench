@@ -102,6 +102,14 @@ class TestGenerateSolveVerifyPipeline(unittest.TestCase):
                 )
                 fen, gen_pv = parse_generator_output(gen.stdout)
                 self.assertIn(sym, fen.split()[0], f"generated FEN does not include {sym}: {fen}")
+                if sym.upper() == "P":
+                    placement = fen.split()[0]
+                    ranks = placement.split("/")
+                    self.assertEqual(len(ranks), 8)
+                    self.assertNotIn("P", ranks[0], f"white pawn on 8th rank is not allowed: {fen}")
+                    self.assertNotIn("P", ranks[7], f"white pawn on 1st rank is not allowed: {fen}")
+                    self.assertNotIn("p", ranks[0], f"black pawn on 8th rank is not allowed: {fen}")
+                    self.assertNotIn("p", ranks[7], f"black pawn on 1st rank is not allowed: {fen}")
 
                 # Generated positions should be legal: side not to move is not in check.
                 pos = engine.parse_fen(fen)

@@ -503,12 +503,32 @@ def choose_pv(tb: Tablebase, start_code: int, idx_of_code: array, max_plies: int
     return pv
 
 
+def has_unique_first_move_tablebase(tb: Tablebase, start_code: int, idx_of_code: array) -> bool:
+    i = idx_of_code[start_code]
+    if i < 0:
+        return False
+    if tb.status[i] != WIN or tb.dtm[i] <= 0:
+        return False
+    target_dtm = tb.dtm[i] - 1
+    wins = 0
+    for _, _, succ in iter_successors_with_move(start_code, tb.kind):
+        j = idx_of_code[succ]
+        if j < 0:
+            continue
+        if tb.status[j] == LOSE and tb.dtm[j] == target_dtm:
+            wins += 1
+            if wins > 1:
+                return False
+    return wins == 1
+
+
 def sample_mate_positions(
     tb: Tablebase,
     mate_in: int,
     count: int,
     seed: int | None,
     verbose: bool = False,
+    unique_first_move: bool = False,
 ) -> list[int]:
     dtm_target = 2 * mate_in - 1
     idx_of_code = tb.build_index()
@@ -533,7 +553,16 @@ def sample_mate_positions(
 
     rng = random.Random(seed)
     rng.shuffle(candidates)
-    return candidates[:count]
+    if not unique_first_move:
+        return candidates[:count]
+
+    out: list[int] = []
+    for code in candidates:
+        if has_unique_first_move_tablebase(tb, code, idx_of_code):
+            out.append(code)
+            if len(out) >= count:
+                break
+    return out
 
 
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
@@ -543,6 +572,11 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     p.add_argument("--endgame", choices=["random", "kqk", "krk"], default="random")
     p.add_argument("--mate-in", type=int, required=True, help="Mate in N moves (White to move).")
     p.add_argument("--count", type=int, default=1, help="Number of problems to output.")
+    p.add_argument(
+        "--unique-first-move",
+        action="store_true",
+        help="Require exactly one winning first move (i.e. only one first move preserves the forced mate-in-N).",
+    )
     p.add_argument("--seed", type=int, default=None, help="Random seed for sampling.")
     p.add_argument("--cache-dir", default=".cache/mate_in_n", help="Cache directory for tablebases.")
     p.add_argument("--no-cache", action="store_true", help="Do not read/write tablebase cache.")
@@ -967,6 +1001,27 @@ def random_position(rng: random.Random, white_pieces: int, black_pieces: int) ->
     return pos
 
 
+def has_unique_first_move_fairy(
+    engine: fe.Engine,
+    pos: fe.Position,
+    attacker: fe.Color,
+    dtm: int,
+    memo: dict[tuple[bytes, fe.Color, int], int | None],
+) -> bool:
+    if dtm <= 0:
+        return False
+    winning = 0
+    for m in engine.iter_legal_moves(pos):
+        nxt = engine.apply_move(pos, m)
+        child = engine.forced_mate_dtm(nxt, attacker, dtm - 1, memo)
+        if child is None or child != dtm - 1:
+            continue
+        winning += 1
+        if winning > 1:
+            return False
+    return winning == 1
+
+
 def main(argv: Sequence[str]) -> int:
     args = parse_args(argv)
     if args.mate_in < 1:
@@ -1056,6 +1111,20 @@ def main(argv: Sequence[str]) -> int:
             rng.shuffle(squares)
             b = bytearray([0]) * 64
 
+            def pop_square_for(sym_upper: str) -> int | None:
+                if not squares:
+                    return None
+                pd = pieces.piece_def(ord(sym_upper))
+                if pd.pawn is None:
+                    return squares.pop()
+                # Never place pawns on the first or last rank.
+                for i in range(len(squares) - 1, -1, -1):
+                    sq = squares[i]
+                    rank = sq >> 3
+                    if rank not in (0, 7):
+                        return squares.pop(i)
+                return None
+
             w_roy = royal_up
             b_roy = pieces.royal_symbol_lower()
 
@@ -1072,14 +1141,14 @@ def main(argv: Sequence[str]) -> int:
                 return None
 
             for sym in white_nonroyal:
-                if not squares:
+                sq = pop_square_for(sym)
+                if sq is None:
                     return None
-                sq = squares.pop()
                 b[sq] = ord(sym)
             for sym in black_nonroyal:
-                if not squares:
+                sq = pop_square_for(sym)
+                if sq is None:
                     return None
-                sq = squares.pop()
                 b[sq] = ord(sym.lower())
 
             pos = fe.Position(board=bytes(b), turn=WHITE, white_royal=w_sq, black_royal=b_sq)
@@ -1115,6 +1184,8 @@ def main(argv: Sequence[str]) -> int:
             memo: dict[tuple[bytes, fe.Color, int], int | None] = {}
             dtm = engine.forced_mate_dtm(pos, WHITE, target_plies, memo)
             if dtm != target_plies:
+                continue
+            if args.unique_first_move and not has_unique_first_move_fairy(engine, pos, WHITE, dtm, memo):
                 continue
 
             pv = engine.principal_variation(pos, WHITE, dtm, memo)
@@ -1174,10 +1245,12 @@ def main(argv: Sequence[str]) -> int:
         count=args.count,
         seed=args.seed,
         verbose=args.verbose,
+        unique_first_move=args.unique_first_move,
     )
 
     if not problems:
-        print(f"No positions found for mate in {args.mate_in} in K{kind}K.", file=sys.stderr)
+        extra = " with --unique-first-move" if args.unique_first_move else ""
+        print(f"No positions found for mate in {args.mate_in} in K{kind}K{extra}.", file=sys.stderr)
         return 1
 
     for n, code in enumerate(problems, start=1):

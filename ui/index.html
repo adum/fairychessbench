@@ -409,7 +409,16 @@
 	      const FILES = "abcdefgh";
 	      const RANKS = "12345678";
 	      // Use solid glyphs (black pieces) for both sides, then color via CSS so white pieces look "filled".
-	      const SOLID_GLYPH = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
+	      // Include U+FE0E (text presentation) to avoid emoji-colored glyphs in some browsers/fonts.
+	      const TEXT = "\uFE0E";
+	      const SOLID_GLYPH = {
+	        k: "♚" + TEXT,
+	        q: "♛" + TEXT,
+	        r: "♜" + TEXT,
+	        b: "♝" + TEXT,
+	        n: "♞" + TEXT,
+	        p: "♟" + TEXT,
+	      };
 
 	      const DEFAULT_PIECES = {
 	        version: 1,
