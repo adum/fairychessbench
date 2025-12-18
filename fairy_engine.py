@@ -87,6 +87,12 @@ class ComponentRider:
 
 
 @dataclass(frozen=True)
+class ComponentPusher:
+    dirs: tuple[tuple[int, int], ...]
+    max_steps: int  # 1..7
+
+
+@dataclass(frozen=True)
 class ComponentPawn:
     double_from_rank_white: int
     double_from_rank_black: int
@@ -109,6 +115,7 @@ class PieceDef:
     on_friendly_capture_explode_adjacent: ComponentOnFriendlyCaptureExplodeAdjacent | None
     leapers: tuple[ComponentLeaper, ...]
     riders: tuple[ComponentRider, ...]
+    pushers: tuple[ComponentPusher, ...]
     pawn: ComponentPawn | None
     bouncers: tuple["ComponentBouncer", ...]
     constraints_adjacent_enemy: tuple["ComponentConstraintAdjacentEnemy", ...]
@@ -199,6 +206,7 @@ def load_pieces(path: str) -> PieceSet:
             raise ValueError(f"Invalid components for {sym}")
         leapers: list[ComponentLeaper] = []
         riders: list[ComponentRider] = []
+        pushers: list[ComponentPusher] = []
         pawn: ComponentPawn | None = None
         bouncers: list[ComponentBouncer] = []
         constraints_adjacent_enemy: list[ComponentConstraintAdjacentEnemy] = []
@@ -241,6 +249,24 @@ def load_pieces(path: str) -> PieceSet:
                 if not (1 <= max_steps <= 7):
                     raise ValueError(f"rider.max invalid for {sym} (must be 1..7)")
                 riders.append(ComponentRider(dirs=tuple(dirs), max_steps=max_steps))
+            elif ctype == "pusher":
+                dirs_raw = c.get("dirs", [[1, 0], [-1, 0], [0, 1], [0, -1]])
+                if not isinstance(dirs_raw, list) or not dirs_raw:
+                    raise ValueError(f"pusher.dirs invalid for {sym}")
+                dirs: list[tuple[int, int]] = []
+                for d in dirs_raw:
+                    if (
+                        not isinstance(d, list)
+                        or len(d) != 2
+                        or not isinstance(d[0], int)
+                        or not isinstance(d[1], int)
+                    ):
+                        raise ValueError(f"pusher.dirs invalid for {sym}")
+                    dirs.append((d[0], d[1]))
+                max_steps = int(c.get("max", 7))
+                if not (1 <= max_steps <= 7):
+                    raise ValueError(f"pusher.max invalid for {sym} (must be 1..7)")
+                pushers.append(ComponentPusher(dirs=tuple(dirs), max_steps=max_steps))
             elif ctype == "pawn":
                 if pawn is not None:
                     raise ValueError(f"Multiple pawn components for {sym}")
@@ -313,6 +339,7 @@ def load_pieces(path: str) -> PieceSet:
                 on_friendly_capture_explode_adjacent=on_friendly_capture_explode_adjacent,
                 leapers=tuple(leapers),
                 riders=tuple(riders),
+                pushers=tuple(pushers),
                 pawn=pawn,
                 bouncers=tuple(bouncers),
                 constraints_adjacent_enemy=tuple(constraints_adjacent_enemy),
@@ -342,6 +369,16 @@ def _ray_from(sq: int, df: int, dr: int, max_steps: int) -> Iterator[int]:
         f += df
         r += dr
         steps += 1
+
+
+def _step_from(sq: int, df: int, dr: int) -> int | None:
+    f0 = sq & 7
+    r0 = sq >> 3
+    f = f0 + df
+    r = r0 + dr
+    if 0 <= f < 8 and 0 <= r < 8:
+        return (r << 3) | f
+    return None
 
 
 def _bounce_step(f: int, r: int, df: int, dr: int) -> tuple[int, int, int, int]:
@@ -519,6 +556,18 @@ class Engine:
                             break
                     if len(path) > 1:
                         path.pop()
+            for comp in pd.pushers:
+                for df, dr in comp.dirs:
+                    path = [from_sq]
+                    for to_sq in _ray_from(from_sq, df, dr, comp.max_steps):
+                        path.append(to_sq)
+                        if to_sq == square:
+                            if self._constraints_ok(pos, by, path, pd):
+                                return True
+                        if b[to_sq] != EMPTY:
+                            break
+                    if len(path) > 1:
+                        path.pop()
             for comp in pd.bouncers:
                 for df0, dr0 in comp.dirs:
                     df, dr = df0, dr0
@@ -554,13 +603,33 @@ class Engine:
         moving = b[m.from_sq]
         captured = b[m.to_sq]
         moving_color = piece_color(moving)
+
+        pd = self.pieces.piece_def(moving)
+        if (
+            captured != EMPTY
+            and moving_color is not None
+            and piece_color(captured) == moving_color
+            and pd.pushers
+            and not self.pieces.is_royal(captured)
+        ):
+            f0 = m.from_sq & 7
+            r0 = m.from_sq >> 3
+            f1 = m.to_sq & 7
+            r1 = m.to_sq >> 3
+            df = 0 if f1 == f0 else (1 if f1 > f0 else -1)
+            dr = 0 if r1 == r0 else (1 if r1 > r0 else -1)
+            push_sq = _step_from(m.to_sq, df, dr)
+            if push_sq is None or b[push_sq] != EMPTY:
+                raise ValueError("Invalid pusher move: cannot push target piece")
+            b[push_sq] = captured
+            captured = EMPTY
+
         b[m.from_sq] = EMPTY
         placed = moving
         if m.promo:
             placed = upper(m.promo) if moving_color == WHITE else lower(m.promo)
         b[m.to_sq] = placed
 
-        pd = self.pieces.piece_def(moving)
         if (
             captured != EMPTY
             and moving_color is not None
@@ -628,6 +697,27 @@ class Engine:
                             if pd.allow_friendly_capture and not self.pieces.is_royal(t):
                                 if self._constraints_ok(pos, us, path, pd):
                                     yield Move(from_sq, to_sq)
+                            break
+                        if self._constraints_ok(pos, us, path, pd):
+                            yield Move(from_sq, to_sq)
+                        if t != EMPTY:
+                            break
+                    if len(path) > 1:
+                        path.pop()
+            for comp in pd.pushers:
+                for df, dr in comp.dirs:
+                    path = [from_sq]
+                    for to_sq in _ray_from(from_sq, df, dr, comp.max_steps):
+                        path.append(to_sq)
+                        if to_sq == enemy_royal_sq:
+                            break
+                        t = b[to_sq]
+                        if t != EMPTY and piece_color(t) == us:
+                            if not self.pieces.is_royal(t):
+                                push_sq = _step_from(to_sq, df, dr)
+                                if push_sq is not None and b[push_sq] == EMPTY:
+                                    if self._constraints_ok(pos, us, path, pd):
+                                        yield Move(from_sq, to_sq)
                             break
                         if self._constraints_ok(pos, us, path, pd):
                             yield Move(from_sq, to_sq)

@@ -3,7 +3,7 @@
   "notes": [
     "Piece symbols are single letters; uppercase is White, lowercase is Black.",
     "Components compose together to define how a piece moves/attacks.",
-    "Supported component types: leaper, rider, pawn, bouncer, constraint_adjacent_enemy, allow_friendly_capture, on_friendly_capture_explode_adjacent."
+    "Supported component types: leaper, rider, pusher, pawn, bouncer, constraint_adjacent_enemy, allow_friendly_capture, on_friendly_capture_explode_adjacent."
   ],
   "pieces": [
     {
@@ -51,6 +51,12 @@
       "name": "Rook",
       "symbol": "R",
       "components": [{ "type": "rider", "dirs": [[1, 0], [-1, 0], [0, 1], [0, -1]] }]
+    },
+    {
+      "id": "pusher",
+      "name": "Pusher",
+      "symbol": "U",
+      "components": [{ "type": "pusher" }]
     },
     {
       "id": "bishop",

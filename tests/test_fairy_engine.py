@@ -128,6 +128,33 @@ class TestBouncer(unittest.TestCase):
         self.assertIn("g2h3", moves)
 
 
+class TestPusher(unittest.TestCase):
+    def test_pusher_can_push_friendly_piece_one_square(self) -> None:
+        engine = fe.Engine(fe.default_pieces())
+        # Pusher on d4 can move onto friendly N on d6 and push it to d7 (if empty).
+        pos = engine.parse_fen(fen_from_map({"e1": "K", "e8": "k", "d4": "U", "d6": "N"}, "w"))
+        moves = uci_set(engine, pos)
+        self.assertIn("d4d6", moves)
+
+        pushed = None
+        for m in engine.iter_legal_moves(pos):
+            if fe.uci(m.from_sq, m.to_sq, chr(m.promo) if m.promo else None) == "d4d6":
+                pushed = engine.apply_move(pos, m)
+                break
+        self.assertIsNotNone(pushed)
+
+        assert pushed is not None
+        self.assertEqual(pushed.board[fe.parse_sq("d6")], ord("U"))
+        self.assertEqual(pushed.board[fe.parse_sq("d7")], ord("N"))
+
+    def test_pusher_cannot_push_if_blocked(self) -> None:
+        engine = fe.Engine(fe.default_pieces())
+        # Block the push square d7 => move d4d6 should not exist.
+        pos = engine.parse_fen(fen_from_map({"e1": "K", "e8": "k", "d4": "U", "d6": "N", "d7": "B"}, "w"))
+        moves = uci_set(engine, pos)
+        self.assertNotIn("d4d6", moves)
+
+
 class TestBombRook(unittest.TestCase):
     def test_bomb_rook_can_capture_friendly(self) -> None:
         engine = fe.Engine(fe.default_pieces())

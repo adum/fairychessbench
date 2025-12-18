@@ -68,7 +68,7 @@ def _piece_def_text(pd: fe.PieceDef) -> str:
     sym = chr(pd.symbol_upper)
     lines.append(f"{sym} — {pd.name}{' (ROYAL)' if pd.royal else ''}")
     lines.append("Movement components:")
-    if not (pd.leapers or pd.riders or pd.bouncers or pd.pawn):
+    if not (pd.leapers or pd.riders or pd.pushers or pd.bouncers or pd.pawn):
         lines.append("- (none)")
     for i, comp in enumerate(pd.leapers, start=1):
         lines.append(f"- Leaper {i}: may jump by deltas df,dr: {_format_deltas(comp.deltas)}")
@@ -76,6 +76,13 @@ def _piece_def_text(pd: fe.PieceDef) -> str:
         lines.append(
             f"- Rider {i}: slides along dirs df,dr: {_format_dirs(comp.dirs)} up to {comp.max_steps} steps; "
             "stops before/after captures; cannot jump over pieces."
+        )
+    for i, comp in enumerate(pd.pushers, start=1):
+        lines.append(
+            f"- Pusher {i}: slides along dirs df,dr: {_format_dirs(comp.dirs)} up to {comp.max_steps} steps; "
+            "like a rider, but may also move onto a friendly non-royal piece if the square immediately beyond it "
+            "in the same direction is empty; the pusher lands on the occupied square and pushes that friendly piece "
+            "one square further."
         )
     for i, comp in enumerate(pd.bouncers, start=1):
         lines.append(
